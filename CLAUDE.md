@@ -84,9 +84,43 @@ No npm, no build tools. All dependencies loaded as ES6 module imports in HTML fi
 
 ## Git Tags
 
-- `stable-production-v1` - Current stable version
+- `stable-1mm-plexi-checkpoint` - **Current stable** — cycles-250mm homebase + 1mm plexi variant confirmed working (2026-04-28)
+- `stable-production-v1` - Previous stable version
 - `v1.0-original-working` - Initial working version
 - `v1.1-light-blue-experiment` - Palette experiment
+
+## Active Production Files (Bookmarks)
+
+| File | Status |
+|------|--------|
+| `cycles-250mm.html` | **HOMEBASE** — Wall sculpture, 4 workspace sizes, full SCAD export |
+| `cycles-1mm-plexi.html` | 1mm iridescent plexi variant — `lens_frame_height = 4.175mm`, test-printed and confirmed |
+
+## Shelved / Experimental Files
+
+| File | Notes |
+|------|-------|
+| `cycles-rounder.html` | Rounded-rectangle lens experiment — shelved, incomplete, do not use for production |
+| `cycles-spine.html` | Identical to cycles-250mm.html — legacy name, ignore |
+
+## Tilted Lens Experiment (Next Session)
+
+**Concept:** Install iridescent plexi lenses at slight angles (5–15°) so color shifts with viewing angle as you move past the sculpture.
+
+**Key design decision — use angled washers, NOT angled frames:**
+- Approach A (tilt baked into SCAD frame) was rejected: requires support material inside small cylinder, leaves ugly underside on FDM print
+- **Chosen approach:** Frame stays identical. A modified washer with non-parallel faces (one face flat, other face angled 5°/8°/12°) presses the lens to tilt against the flat back plate
+- Channel radius needs ~1–1.5mm extra clearance so lens can physically pivot inside the frame
+- Tilt direction is set by rotating the washer before pressing in — no lens modification needed
+- Angled washer prints flat on FDM bed, zero supports
+
+**To implement:**
+1. Write SCAD module for angled washer variants (5°, 8°, 12°)
+2. Write modified lens frame with 1.5mm extra channel clearance
+3. Print test set, compare color shift angles in real light
+4. If promising, add `tilt_angle` parameter to main SCAD export
+
+**Work in a new file** — do not modify `cycles-250mm.html` or `cycles-1mm-plexi.html`.
 
 ## Documentation
 
