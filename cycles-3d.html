@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cycles 3D</title>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+        background: #1a1a1a; color: #ccc;
+        font-family: 'Courier New', monospace; font-size: 12px;
+        display: flex;
+    }
+    #view { position: relative; flex: 1; min-width: 0; }
+    #view canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #hud {
+        position: absolute; left: 14px; top: 12px; pointer-events: none;
+        color: #555; font-size: 11px; line-height: 1.5; text-shadow: 0 0 6px rgba(255,255,255,.6);
+    }
+    body.dark-bg #hud { color: #999; text-shadow: none; }
+    #hud .title { font-size: 13px; font-weight: 700; letter-spacing: .08em; }
+    #toast {
+        position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+        background: rgba(20,20,20,.88); color: #eee; padding: 7px 14px; border-radius: 3px;
+        font-size: 11px; opacity: 0; transition: opacity .25s; pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+    #autoBadge {
+        position: absolute; right: 14px; top: 12px; display: none;
+        background: #c0392b; color: #fff; font-size: 10px; padding: 3px 8px; border-radius: 2px; letter-spacing: .1em;
+    }
+    #autoBadge.on { display: block; }
+
+    #panel {
+        width: 330px; flex: 0 0 330px; height: 100%; overflow-y: auto;
+        background: #1f1f1f; border-left: 1px solid #333; padding: 14px 14px 40px;
+    }
+    h1 { font-size: 15px; color: #eee; letter-spacing: .12em; margin-bottom: 2px; }
+    .sub { color: #777; font-size: 10px; margin-bottom: 12px; }
+    .section { border-top: 1px solid #333; padding: 11px 0 10px; }
+    .section-title { color: #eee; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+    .row > label { flex: 0 0 92px; color: #999; font-size: 11px; }
+    .row > .grow { flex: 1; min-width: 0; }
+    button, select, input[type=number], input[type=text] {
+        background: #2a2a2a; color: #ccc; border: 1px solid #444; border-radius: 2px;
+        font-family: inherit; font-size: 11px; padding: 6px 8px;
+    }
+    select, input[type=number], input[type=text] { width: 100%; }
+    button { cursor: pointer; }
+    button:hover { background: #333; border-color: #666; color: #fff; }
+    button.primary { background: #3a3a3a; color: #fff; border-color: #777; font-weight: 700; }
+    button.on { background: #c0392b; border-color: #e74c3c; color: #fff; }
+    .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btns.three { grid-template-columns: 1fr 1fr 1fr; }
+    .btns .wide { grid-column: 1 / -1; }
+    input[type=range] { width: 100%; accent-color: #aaa; }
+    input[type=color] { width: 30px; height: 24px; border: 1px solid #444; background: #2a2a2a; padding: 0 2px; cursor: pointer; }
+    .val { color: #eee; font-size: 11px; min-width: 44px; text-align: right; }
+    .check { display: flex; align-items: center; gap: 6px; color: #aaa; font-size: 11px; cursor: pointer; margin-bottom: 5px; }
+    .layer-card { background: #252525; border: 1px solid #333; border-radius: 3px; padding: 8px; margin-bottom: 8px; }
+    .layer-card.locked { border-color: #c9a227; }
+    .layer-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .layer-head .name { flex: 1; color: #eee; font-weight: 700; font-size: 11px; }
+    .layer-head button { padding: 3px 7px; font-size: 10px; }
+    .layer-info { color: #888; font-size: 10px; line-height: 1.45; margin-top: 4px; }
+    .swatches { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: 4px; }
+    .swatches i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,.4); }
+    .help { color: #777; font-size: 10px; line-height: 1.6; }
+    .help b { color: #bbb; font-weight: 400; background: #2c2c2c; padding: 0 4px; border-radius: 2px; }
+    #favs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    #favs .fav { position: relative; cursor: pointer; border: 1px solid #333; border-radius: 2px; overflow: hidden; background: #ddd; aspect-ratio: 1; }
+    #favs .fav img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #favs .fav span { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.6); color: #ddd; font-size: 9px; padding: 1px 3px; }
+    #favs .fav .x { position: absolute; top: 1px; right: 3px; color: #fff; font-size: 12px; background: none; display: none; }
+    #favs .fav:hover .x { display: block; }
+    #favsEmpty { color: #666; font-size: 10px; }
+    #panelToggle { display: none; }
+
+    @media (max-width: 800px) {
+        body { flex-direction: column; }
+        #view { flex: 1 1 55%; }
+        #panel { width: 100%; flex: 1 1 45%; border-left: none; border-top: 1px solid #333; padding: 12px 16px 40px; }
+    }
+</style>
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+<div id="view">
+    <div id="hud"><div class="title">CYCLES 3D</div><div id="hudInfo"></div></div>
+    <div id="autoBadge">AUTO</div>
+    <div id="toast"></div>
+</div>
+
+<div id="panel">
+    <h1>CYCLES 3D</h1>
+    <div class="sub">3-layer sculpture visualizer · same generator as cycles-250mm</div>
+
+    <div class="section">
+        <div class="btns">
+            <button class="primary wide" id="btnNew" title="Space">New sculpture (Space)</button>
+            <button id="btnAuto" title="A">Auto: off (A)</button>
+            <button id="btnFav" title="F">★ Favorite (F)</button>
+            <button id="btnBack" title="Left arrow">← Back</button>
+            <button id="btnFwd" title="Right arrow">Forward →</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+            <label>Auto every</label>
+            <input class="grow" type="range" id="autoSecs" min="1" max="30" step="1" value="4">
+            <span class="val" id="autoSecsVal">4s</span>
+        </div>
+        <div class="row">
+            <label>Seed</label>
+            <input class="grow" type="number" id="seedInput" min="1" step="1">
+            <button id="btnSeed">Go</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Workspace</div>
+        <div class="row">
+            <label>Size</label>
+            <select class="grow" id="workspace"></select>
+        </div>
+        <div class="row">
+            <label>Lens scale</label>
+            <input class="grow" type="range" id="lensScale" min="30" max="150" step="5" value="100">
+            <span class="val" id="lensScaleVal">100%</span>
+        </div>
+        <div class="row">
+            <label>Layers</label>
+            <select class="grow" id="layerCount">
+                <option value="1">1</option><option value="2">2</option><option value="3" selected>3</option>
+            </select>
+        </div>
+        <label class="check"><input type="checkbox" id="samePalette"> Same palette on every layer</label>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Layers <span class="help">lock = keep while re-rolling</span></div>
+        <div id="layerCards"></div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Look</div>
+        <div class="row">
+            <label>Lenses</label>
+            <select class="grow" id="lensLook">
+                <option value="glass">Tinted acrylic</option>
+                <option value="iridescent">Iridescent plexi</option>
+                <option value="flat">Flat color (fast)</option>
+            </select>
+        </div>
+        <div class="row">
+            <label>Frames</label>
+            <select class="grow" id="frameScheme">
+                <option value="bone">Bone</option>
+                <option value="wgb">White / gray / black</option>
+                <option value="black">Black</option>
+                <option value="white">White</option>
+                <option value="custom">Custom</option>
+            </select>
+            <span id="frameColors"></span>
+        </div>
+        <div class="row">
+            <label>Explode</label>
+            <input class="grow" type="range" id="explode" min="1" max="4" step="0.05" value="1">
+            <span class="val" id="explodeVal">1.0×</span>
+        </div>
+        <div class="row">
+            <label>Layer gap</label>
+            <input class="grow" type="number" id="layerSpacing" min="5" max="150" step="0.1" value="38.1">
+            <span class="val">mm</span>
+        </div>
+        <label class="check"><input type="checkbox" id="showLenses" checked> Lenses</label>
+        <label class="check"><input type="checkbox" id="showRods" checked> Connector rods</label>
+        <label class="check"><input type="checkbox" id="showFloor" checked> Floor + shadow</label>
+        <label class="check"><input type="checkbox" id="turntable"> Turntable</label>
+        <label class="check"><input type="checkbox" id="darkBg"> Dark background</label>
+        <div class="btns" style="margin-top:6px">
+            <button id="btnFront">Front view</button>
+            <button id="btnAngle">3/4 view</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Export</div>
+        <div class="btns">
+            <button class="primary wide" id="btnBundle">Fabrication bundle (.zip)</button>
+            <button id="btnJSON">Sculpture JSON</button>
+            <button id="btnSCAD">OpenSCAD (.scad)</button>
+            <button id="btnSVG">Lens SVGs (.zip)</button>
+            <button id="btnPNG">PNG image</button>
+            <button id="btnLoad" class="wide">Load JSON…</button>
+        </div>
+        <input type="file" id="fileInput" accept=".json" style="display:none">
+        <div class="help" style="margin-top:8px">
+            The bundle has the sculpture JSON, one .scad for all layers, <b>render.sh</b> (makes every layer's structure and washer STLs with OpenSCAD), per-color lens cut sheets (19×11", red = cut), a labeled lens reference, and each layer as a JSON that opens in cycles-250mm.html.
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Favorites <button id="btnClearFavs" style="padding:2px 6px;font-size:9px">clear</button></div>
+        <div id="favs"></div>
+        <div id="favsEmpty">Press F to save the current sculpture here.</div>
+    </div>
+
+    <div class="section">
+        <div class="section-title">Keys</div>
+        <div class="help">
+            <b>Space</b> new · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
+            <b>1 2 3</b> lock layer · <b>E</b> explode · <b>T</b> turntable · <b>V</b> front view · <b>S</b> save bundle
+        </div>
+    </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createCyclesEngine } from './js/cycles-engine.js';
+import * as P from './js/cycles-parts.js';
+
+const D = P.DIMS;
+const engine = createCyclesEngine();
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------ state
+const MAX_LAYERS = 3;
+const state = {
+    seed: 0,
+    workspace: 'square',
+    lensScale: 1,
+    layerCount: 3,
+    samePalette: false,
+    strategies: [null, null, null],
+    legStrategies: [null, null, null],
+    palettes: [null, null, null],
+    locked: [false, false, false],
+    lensLook: 'glass',
+    frameScheme: 'bone',
+    frameColors: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
+    explode: 1,
+    layerSpacing: D.layerSpacing,
+    showLenses: true, showRods: true, showFloor: true,
+    turntable: false, darkBg: false,
+    auto: false, autoSecs: 4,
+};
+const FRAME_SCHEMES = {
+    bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
+    wgb: ['#F4F4F2', '#8C8C8C', '#262626'],
+    black: ['#222222', '#222222', '#222222'],
+    white: ['#FAFAF8', '#FAFAF8', '#FAFAF8'],
+};
+
+let sculpture = null;
+const history = [];
+let historyIndex = -1;
+
+const safeStorage = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+};
+
+// ------------------------------------------------------------------ three.js setup
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(32, 1, 1, 5000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.autoRotateSpeed = 1.2;
+
+const key = new THREE.DirectionalLight(0xffffff, 2.2);
+key.position.set(160, 320, 260);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 10, far: 1200 });
+key.shadow.bias = -0.0004;
+scene.add(key, key.target);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x887766, 0.5));
+
+const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 4000),
+    new THREE.MeshStandardMaterial({ color: 0xe4e0d8, roughness: 0.95 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+let sculptureRoot = new THREE.Group();
+scene.add(sculptureRoot);
+const layerGroups = [];   // world placement per layer (for exploding without rebuild)
+let rodGroup = null;
+
+function applyBackground() {
+    const c = state.darkBg ? 0x161616 : 0xEFECE6;
+    scene.background = new THREE.Color(c);
+    floor.material.color.set(state.darkBg ? 0x1d1d1d : 0xe4e0d8);
+    document.body.classList.toggle('dark-bg', state.darkBg);
+}
+
+function resize() {
+    const w = view.clientWidth, h = view.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view);
+
+// ------------------------------------------------------------------ geometry builders (raw homebase coords: y down, z = SCAD z)
+const SEG = 96;
+function annulusGeo(rOut, rIn, depth) {
+    const s = new THREE.Shape();
+    s.absarc(0, 0, rOut, 0, Math.PI * 2, false);
+    if (rIn > 0) {
+        const h = new THREE.Path();
+        h.absarc(0, 0, rIn, 0, Math.PI * 2, true);
+        s.holes.push(h);
+    }
+    return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: SEG });
+}
+function halfAnnulusGeo(rc, w, depth) {
+    const ro = rc + w / 2, ri = Math.max(0.01, rc - w / 2);
+    const s = new THREE.Shape();
+    s.absarc(0, 0, ro, 0, Math.PI, false);
+    s.lineTo(-ri, 0);
+    s.absarc(0, 0, ri, Math.PI, 0, true);
+    s.closePath();
+    return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 48 });
+}
+function anchorGeo() {
+    const s = new THREE.Shape();
+    s.absarc(0, 0, D.anchorDiameter / 2, 0, Math.PI * 2, false);
+    const h = new THREE.Path(), a = D.anchorHole / 2;
+    h.moveTo(-a, -a); h.lineTo(-a, a); h.lineTo(a, a); h.lineTo(a, -a); h.closePath();
+    s.holes.push(h);
+    return new THREE.ExtrudeGeometry(s, { depth: D.frameHeight, bevelEnabled: false, curveSegments: 32 });
+}
+const flat = (g) => (g.index ? g.toNonIndexed() : g);
+
+function buildLayerStructure(layer, groundY) {
+    const g = P.layerGeometry(layer, groundY);
+    const parts = [];
+    for (const f of g.frames) {
+        const lower = annulusGeo(f.r, f.r - D.frameWall, D.channelDepth);
+        lower.translate(f.x, f.y, 0);
+        const upper = annulusGeo(f.r, f.r - D.channelInset, D.frameHeight - D.channelDepth);
+        upper.translate(f.x, f.y, D.channelDepth);
+        parts.push(lower, upper);
+    }
+    for (const leg of g.legs) {
+        for (const [s, e] of P.clipLegToHoles(leg, g.frames)) {
+            const b = new THREE.BoxGeometry(leg.w, e - s, D.frameHeight);
+            b.translate(leg.x0 + leg.w / 2, (s + e) / 2, D.frameHeight / 2);
+            parts.push(b);
+        }
+    }
+    for (const a of g.arcs) {
+        const geo = halfAnnulusGeo(a.r, D.legWidth, D.frameHeight);
+        geo.translate(a.cx, a.cy, 0);
+        parts.push(geo);
+    }
+    for (const a of sculpture.anchors) {
+        const geo = anchorGeo();
+        geo.translate(a.x, a.y, 0);
+        parts.push(geo);
+    }
+    return parts.length ? mergeGeometries(parts.map(flat)) : null;
+}
+
+function buildLayerLenses(layer) {
+    const byColor = new Map();
+    const t = 1.5;
+    for (const r of layer.rings) {
+        const lr = r.radius - D.channelInset - 0.05;
+        if (lr <= 0) continue;
+        const geo = new THREE.CylinderGeometry(lr, lr, t, SEG, 1);
+        geo.rotateX(Math.PI / 2);
+        geo.translate(r.x, r.y, D.channelDepth - t / 2 + 0.6);
+        if (!byColor.has(r.color)) byColor.set(r.color, []);
+        byColor.get(r.color).push(flat(geo));
+    }
+    return [...byColor].map(([color, geos]) => ({ color, geo: mergeGeometries(geos) }));
+}
+
+const matCache = new Map();
+function lensMaterial(hex) {
+    const k = state.lensLook + hex;
+    if (matCache.has(k)) return matCache.get(k);
+    const c = new THREE.Color(hex);
+    let m;
+    if (state.lensLook === 'flat') {
+        m = new THREE.MeshStandardMaterial({ color: c, transparent: true, opacity: 0.62, roughness: 0.35, depthWrite: false, side: THREE.DoubleSide });
+    } else {
+        m = new THREE.MeshPhysicalMaterial({
+            color: c, metalness: 0, roughness: 0.06,
+            transmission: 1, thickness: 1.5, ior: 1.49,
+            attenuationColor: c, attenuationDistance: 2.2,
+            specularIntensity: 0.6, side: THREE.DoubleSide,
+        });
+        if (state.lensLook === 'iridescent') {
+            m.iridescence = 1;
+            m.iridescenceIOR = 1.35;
+            m.iridescenceThicknessRange = [120, 520];
+            m.attenuationDistance = 2.5;
+        }
+    }
+    matCache.set(k, m);
+    return m;
+}
+function frameMaterial(hex) {
+    return new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.6, metalness: 0 });
+}
+
+function disposeTree(obj) {
+    obj.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.__cached) o.material.dispose?.(); });
+}
+
+function layerZ(i) { return -i * state.layerSpacing * state.explode; }
+
+function buildScene() {
+    // tear down
+    scene.remove(sculptureRoot);
+    disposeTree(sculptureRoot);
+    matCache.forEach(m => m.dispose());
+    matCache.clear();
+    sculptureRoot = new THREE.Group();
+    layerGroups.length = 0;
+    scene.add(sculptureRoot);
+    if (!sculpture) return;
+
+    const groundY = sculpture.groundY;
+    sculpture.layers.forEach((layer, i) => {
+        const g = new THREE.Group();
+        g.rotation.x = Math.PI;              // raw (x, y-down, z) -> world (x, y-up, -z)
+        g.position.z = layerZ(i);
+        const structGeo = buildLayerStructure(layer, groundY);
+        if (structGeo) {
+            const mesh = new THREE.Mesh(structGeo, frameMaterial(state.frameColors[i] || '#EDEAE3'));
+            mesh.castShadow = true; mesh.receiveShadow = true;
+            mesh.name = 'structure';
+            g.add(mesh);
+        }
+        const lensGroup = new THREE.Group();
+        lensGroup.name = 'lenses';
+        for (const { color, geo } of buildLayerLenses(layer)) {
+            const m = new THREE.Mesh(geo, lensMaterial(color));
+            m.castShadow = state.lensLook !== 'flat';
+            lensGroup.add(m);
+        }
+        lensGroup.visible = state.showLenses;
+        g.add(lensGroup);
+        sculptureRoot.add(g);
+        layerGroups.push(g);
+    });
+    buildRods();
+    floor.position.y = -groundY - 0.02;
+    floor.visible = state.showFloor;
+}
+
+function buildRods() {
+    if (rodGroup) { sculptureRoot.remove(rodGroup); disposeTree(rodGroup); }
+    rodGroup = new THREE.Group();
+    const n = sculpture.layers.length;
+    const zFront = 0, zBack = layerZ(n - 1) - D.frameHeight;
+    const len = Math.max(D.frameHeight, zFront - zBack - 0.4);
+    const side = D.anchorHole - 0.2;
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.4, metalness: 0.2 });
+    for (const a of sculpture.anchors) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(side, side, len), mat);
+        m.position.set(a.x, -a.y, zFront - 0.4 - len / 2);
+        m.castShadow = true;
+        rodGroup.add(m);
+    }
+    rodGroup.visible = state.showRods;
+    sculptureRoot.add(rodGroup);
+}
+
+function updateExplode() {
+    layerGroups.forEach((g, i) => { g.position.z = layerZ(i); });
+    if (sculpture) buildRods();
+}
+
+// ------------------------------------------------------------------ camera
+function frameCamera(mode = 'angle') {
+    if (!sculpture) return;
+    const n = sculpture.layers.length;
+    const depth = (n - 1) * state.layerSpacing * state.explode;
+    const target = new THREE.Vector3(0, 0, -depth / 2);
+    const size = Math.max(sculpture.width, sculpture.height);
+    const dist = size * 2.25 + depth * 0.6;
+    controls.target.copy(target);
+    if (mode === 'front') camera.position.set(0, 0, dist).add(new THREE.Vector3(0, 0, target.z));
+    else camera.position.set(dist * 0.42, dist * 0.2, target.z + dist * 0.9);
+    controls.update();
+    key.target.position.copy(target);
+}
+
+// ------------------------------------------------------------------ generation
+function randomSeed() { return 1 + Math.floor(Math.random() * 2_000_000_000); }
+
+function paletteChoices() {
+    if (!state.samePalette) return state.palettes.slice();
+    const p = state.palettes[0] || engine.PALETTE_ORDER[Math.floor(Math.random() * engine.PALETTE_ORDER.length)];
+    return [p, p, p];
+}
+
+function generate(seed, { pushHistory = true } = {}) {
+    const prev = sculpture;
+    const anyLocked = prev && state.locked.slice(0, state.layerCount).some(Boolean) && prev.layers.length === state.layerCount && prev.workspace === state.workspace;
+    const t0 = performance.now();
+    const s = engine.generateSculpture({
+        seed,
+        layerCount: state.layerCount,
+        workspace: state.workspace,
+        lensScale: state.lensScale,
+        strategies: state.strategies,
+        legStrategies: state.legStrategies,
+        palettes: paletteChoices(),
+        anchors: anyLocked ? prev.anchors : undefined,
+    });
+    if (anyLocked) {
+        state.locked.forEach((lk, i) => { if (lk && i < s.layers.length) s.layers[i] = JSON.parse(JSON.stringify(prev.layers[i])); });
+        s.lockedFrom = prev.seed;
+    }
+    s.genMs = performance.now() - t0;
+    setSculpture(s, { pushHistory });
+}
+
+function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
+    const firstTime = !sculpture;
+    sculpture = s;
+    state.seed = s.seed;
+    if (pushHistory) {
+        history.splice(historyIndex + 1);
+        history.push(s);
+        if (history.length > 60) history.shift();
+        historyIndex = history.length - 1;
+    }
+    buildScene();
+    if (firstTime || reframe) frameCamera('angle');
+    updateInfo();
+    try { window.history.replaceState(null, '', '#seed=' + s.seed); } catch {}
+}
+
+// ------------------------------------------------------------------ UI
+function fillSelect(sel, items, withRandom = true) {
+    sel.innerHTML = (withRandom ? '<option value="">Random</option>' : '') +
+        items.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+}
+
+function buildLayerCards() {
+    const host = $('layerCards');
+    host.innerHTML = '';
+    for (let i = 0; i < MAX_LAYERS; i++) {
+        const card = document.createElement('div');
+        card.className = 'layer-card';
+        card.id = `layerCard${i}`;
+        card.innerHTML = `
+            <div class="layer-head">
+                <span class="name">Layer ${i + 1}${i === 0 ? ' · front' : ''}</span>
+                <button data-lock="${i}" title="Key ${i + 1}">Lock</button>
+            </div>
+            <div class="row"><label>Lenses</label><select class="grow" data-strat="${i}"></select></div>
+            <div class="row"><label>Legs</label><select class="grow" data-leg="${i}"></select></div>
+            <div class="row"><label>Palette</label><select class="grow" data-pal="${i}"></select></div>
+            <div class="layer-info" id="layerInfo${i}"></div>`;
+        host.appendChild(card);
+        fillSelect(card.querySelector(`[data-strat]`), engine.STRATEGIES.map((s, k) => [k, s.name]));
+        fillSelect(card.querySelector(`[data-leg]`), engine.LEG_STRATEGIES.map((s, k) => [k, s.name]));
+        fillSelect(card.querySelector(`[data-pal]`), engine.PALETTE_ORDER.map(k => [k, engine.COLOR_PALETTES[k].name]));
+    }
+    host.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.dataset.strat !== undefined) state.strategies[+t.dataset.strat] = t.value === '' ? null : +t.value;
+        else if (t.dataset.leg !== undefined) state.legStrategies[+t.dataset.leg] = t.value === '' ? null : +t.value;
+        else if (t.dataset.pal !== undefined) state.palettes[+t.dataset.pal] = t.value || null;
+        else return;
+        generate(state.seed);   // same seed, new settings
+    });
+    host.addEventListener('click', (e) => {
+        const i = e.target.dataset.lock;
+        if (i !== undefined) toggleLock(+i);
+    });
+}
+
+function toggleLock(i) {
+    if (i >= state.layerCount) return;
+    state.locked[i] = !state.locked[i];
+    updateInfo();
+    toast(state.locked[i] ? `Layer ${i + 1} locked - re-rolls keep it` : `Layer ${i + 1} unlocked`);
+}
+
+function swatches(layer) {
+    const cols = [...new Set(layer.rings.map(r => r.color))];
+    return `<span class="swatches">${cols.map(c => `<i style="background:${c}" title="${P.colorName(c)}"></i>`).join('')}</span>`;
+}
+
+function updateInfo() {
+    if (!sculpture) return;
+    for (let i = 0; i < MAX_LAYERS; i++) {
+        const card = $(`layerCard${i}`);
+        const active = i < state.layerCount;
+        card.style.display = active ? '' : 'none';
+        card.classList.toggle('locked', !!state.locked[i]);
+        const btn = card.querySelector('[data-lock]');
+        btn.classList.toggle('on', !!state.locked[i]);
+        btn.textContent = state.locked[i] ? 'Locked' : 'Lock';
+        const l = sculpture.layers[i];
+        $(`layerInfo${i}`).innerHTML = l
+            ? `${l.strategy} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}`
+            : '';
+    }
+    $('seedInput').value = sculpture.seed;
+    const total = sculpture.layers.reduce((a, l) => a + l.rings.length, 0);
+    $('hudInfo').innerHTML =
+        `seed ${sculpture.seed}${sculpture.lockedFrom ? ' (+ locked layers)' : ''}<br>` +
+        `${sculpture.width}×${sculpture.height}mm · lens ${Math.round(sculpture.lensScale * 100)}% · ${total} lenses<br>` +
+        `${historyIndex + 1}/${history.length} in history`;
+    $('btnBack').disabled = historyIndex <= 0;
+    $('btnFwd').disabled = historyIndex >= history.length - 1;
+}
+
+let toastTimer;
+function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+// ------------------------------------------------------------------ auto-randomize
+let autoTimer = null;
+function setAuto(on) {
+    state.auto = on;
+    clearInterval(autoTimer);
+    if (on) autoTimer = setInterval(() => { if (!document.hidden) generate(randomSeed()); }, state.autoSecs * 1000);
+    $('btnAuto').textContent = `Auto: ${on ? 'on' : 'off'} (A)`;
+    $('btnAuto').classList.toggle('on', on);
+    $('autoBadge').classList.toggle('on', on);
+}
+
+// ------------------------------------------------------------------ favorites
+const FAV_KEY = 'cycles3d.favorites.v1';
+function snapshotPNG(size = 180) {
+    renderer.render(scene, camera);
+    const src = renderer.domElement;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const s = Math.min(src.width, src.height);
+    c.getContext('2d').drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, 0, 0, size, size);
+    return c.toDataURL('image/jpeg', 0.8);
+}
+function addFavorite() {
+    if (!sculpture) return;
+    const favs = safeStorage.get(FAV_KEY, []);
+    favs.unshift({ seed: sculpture.seed, thumb: snapshotPNG(), json: P.sculptureToJSON(sculpture, { layerSpacing: state.layerSpacing }), saved: Date.now() });
+    if (favs.length > 48) favs.length = 48;
+    if (!safeStorage.set(FAV_KEY, favs)) { toast('Could not save (browser storage blocked or full)'); return; }
+    renderFavs();
+    toast(`★ Saved seed ${sculpture.seed}`);
+}
+function renderFavs() {
+    const favs = safeStorage.get(FAV_KEY, []);
+    $('favsEmpty').style.display = favs.length ? 'none' : '';
+    $('favs').innerHTML = favs.map((f, i) =>
+        `<div class="fav" data-i="${i}" title="seed ${f.seed}"><img src="${f.thumb}" alt=""><span>${f.seed}</span><button class="x" data-del="${i}">×</button></div>`).join('');
+}
+$('favs').addEventListener('click', (e) => {
+    const favs = safeStorage.get(FAV_KEY, []);
+    if (e.target.dataset.del !== undefined) {
+        favs.splice(+e.target.dataset.del, 1);
+        safeStorage.set(FAV_KEY, favs);
+        renderFavs();
+        return;
+    }
+    const el = e.target.closest('.fav');
+    if (!el) return;
+    const f = favs[+el.dataset.i];
+    if (f) loadSculptureData(f.json, `favorite ${f.seed}`);
+});
+$('btnClearFavs').onclick = () => { if (confirm('Remove all favorites?')) { safeStorage.set(FAV_KEY, []); renderFavs(); } };
+
+// ------------------------------------------------------------------ export
+const baseName = () => `cycles3d_${sculpture.seed}`;
+function download(name, data, type = 'text/plain') {
+    const blob = data instanceof Blob ? data : new Blob([data], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function pngBlob() {
+    renderer.render(scene, camera);
+    return new Promise(res => renderer.domElement.toBlob(res, 'image/png'));
+}
+const exportSettings = () => ({ layerSpacing: state.layerSpacing, frameColors: state.frameColors.slice(0, sculpture.layers.length) });
+
+function addSVGs(folder) {
+    folder.file(`${baseName()}_lens_reference.svg`, P.lensReferenceSVG(sculpture));
+    for (const c of P.lensCutSheets(sculpture)) {
+        c.sheets.forEach((svg, i) => folder.file(`cut_${c.name.replace(/[^\w]+/g, '')}_${i + 1}of${c.sheets.length}.svg`, svg));
+    }
+}
+
+async function exportBundle() {
+    if (!sculpture) return;
+    if (!window.JSZip) { toast('Zip library did not load - use the single exports'); return; }
+    const zip = new JSZip();
+    const root = zip.folder(baseName());
+    const scadName = `${baseName()}.scad`;
+    root.file(`${baseName()}.json`, JSON.stringify(P.sculptureToJSON(sculpture, exportSettings()), null, 2));
+    root.file(scadName, P.sculptureToSCAD(sculpture, exportSettings()));
+    root.file('render.sh', P.renderScript(scadName, sculpture), { unixPermissions: '755' });
+    addSVGs(root.folder('lens_svg'));
+    const hb = root.folder('homebase_layers');
+    sculpture.layers.forEach((_, i) => hb.file(`${baseName()}_layer${i + 1}.json`, JSON.stringify(P.layerToHomebaseJSON(sculpture, i), null, 2)));
+    root.file(`${baseName()}.png`, await pngBlob());
+    root.file('README.txt', readme());
+    const blob = await zip.generateAsync({ type: 'blob', platform: 'UNIX' });
+    download(`${baseName()}.zip`, blob);
+    toast('Fabrication bundle exported');
+}
+
+function readme() {
+    return `Cycles 3D fabrication bundle - seed ${sculpture.seed}
+${sculpture.layers.map((l, i) => `Layer ${i + 1}${i === 0 ? ' (front)' : ''}: ${l.strategy} / ${l.legStrategy} / ${l.palette} - ${l.rings.length} lenses`).join('\n')}
+
+STL FILES
+  Terminal:  cd into this folder, then run:  bash render.sh
+  Output goes to ./stl - per layer: _structure.stl, _washers.stl, _lenses.svg
+  (Uses OpenSCAD; each layer can take a minute or more.)
+  Or open ${baseName()}.scad in OpenSCAD: F5 shows the assembled color preview,
+  set LAYER = 1/2/3 and press F6 to render one layer, then File > Export.
+
+LENSES (laser)
+  lens_svg/cut_<Color>_*.svg - one sheet per acrylic color, 19x11in, red hairline = cut,
+  blue text = lens id (L<layer>-<lens>). Hide the labels layer if you don't want them engraved.
+  lens_svg/*_lens_reference.svg - all layers with lens ids, sizes and colors for assembly.
+
+EDIT A LAYER IN 2D
+  homebase_layers/*.json open in cycles-250mm.html with "Load JSON".
+
+RE-OPEN THE WHOLE SCULPTURE
+  Load ${baseName()}.json in cycles-3d.html.
+`;
+}
+
+async function exportSVGZip() {
+    if (!window.JSZip) { download(`${baseName()}_lens_reference.svg`, P.lensReferenceSVG(sculpture), 'image/svg+xml'); return; }
+    const zip = new JSZip();
+    addSVGs(zip.folder(`${baseName()}_lens_svg`));
+    download(`${baseName()}_lens_svg.zip`, await zip.generateAsync({ type: 'blob' }));
+}
+
+function loadSculptureData(data, label) {
+    try {
+        const s = P.sculptureFromJSON(data);
+        if (data.layerSpacing) { state.layerSpacing = data.layerSpacing; $('layerSpacing').value = data.layerSpacing; }
+        state.layerCount = s.layers.length;
+        $('layerCount').value = String(Math.min(3, s.layers.length));
+        if (engine.WORKSPACES[s.workspace]) { state.workspace = s.workspace; $('workspace').value = s.workspace; }
+        state.locked = [false, false, false];
+        setSculpture(s, { reframe: true });
+        toast(`Loaded ${label}`);
+    } catch (err) {
+        console.error(err);
+        toast(`Could not load: ${err.message}`);
+    }
+}
+
+// ------------------------------------------------------------------ wiring
+function bind() {
+    fillSelect($('workspace'), Object.entries(engine.WORKSPACES).map(([k, w]) => [k, w.name]), false);
+    $('workspace').value = state.workspace;
+    buildLayerCards();
+    renderFrameColorInputs();
+
+    $('btnNew').onclick = () => generate(randomSeed());
+    $('btnAuto').onclick = () => setAuto(!state.auto);
+    $('btnFav').onclick = addFavorite;
+    $('btnBack').onclick = () => stepHistory(-1);
+    $('btnFwd').onclick = () => stepHistory(1);
+    $('btnSeed').onclick = () => { const v = parseInt($('seedInput').value, 10); if (v > 0) generate(v); };
+    $('seedInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnSeed').click(); });
+    $('autoSecs').oninput = (e) => { state.autoSecs = +e.target.value; $('autoSecsVal').textContent = state.autoSecs + 's'; if (state.auto) setAuto(true); };
+
+    $('workspace').onchange = (e) => { state.workspace = e.target.value; state.locked = [false, false, false]; generate(state.seed); frameCamera('angle'); };
+    $('lensScale').oninput = (e) => { $('lensScaleVal').textContent = e.target.value + '%'; };
+    $('lensScale').onchange = (e) => { state.lensScale = e.target.value / 100; generate(state.seed); };
+    $('layerCount').onchange = (e) => { state.layerCount = +e.target.value; state.locked = [false, false, false]; generate(state.seed); frameCamera('angle'); };
+    $('samePalette').onchange = (e) => { state.samePalette = e.target.checked; generate(state.seed); };
+
+    $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
+    $('frameScheme').onchange = (e) => {
+        state.frameScheme = e.target.value;
+        if (FRAME_SCHEMES[state.frameScheme]) state.frameColors = FRAME_SCHEMES[state.frameScheme].slice();
+        renderFrameColorInputs();
+        buildScene();
+    };
+    $('explode').oninput = (e) => { state.explode = +e.target.value; $('explodeVal').textContent = state.explode.toFixed(1) + '×'; updateExplode(); };
+    $('layerSpacing').onchange = (e) => { const v = +e.target.value; if (v > 0) { state.layerSpacing = v; updateExplode(); } };
+    $('showLenses').onchange = (e) => { state.showLenses = e.target.checked; layerGroups.forEach(g => { const l = g.getObjectByName('lenses'); if (l) l.visible = state.showLenses; }); };
+    $('showRods').onchange = (e) => { state.showRods = e.target.checked; if (rodGroup) rodGroup.visible = state.showRods; };
+    $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; floor.visible = state.showFloor; };
+    $('turntable').onchange = (e) => { state.turntable = e.target.checked; controls.autoRotate = state.turntable; };
+    $('darkBg').onchange = (e) => { state.darkBg = e.target.checked; applyBackground(); };
+    $('btnFront').onclick = () => frameCamera('front');
+    $('btnAngle').onclick = () => frameCamera('angle');
+
+    $('btnBundle').onclick = exportBundle;
+    $('btnJSON').onclick = () => download(`${baseName()}.json`, JSON.stringify(P.sculptureToJSON(sculpture, exportSettings()), null, 2), 'application/json');
+    $('btnSCAD').onclick = () => download(`${baseName()}.scad`, P.sculptureToSCAD(sculpture, exportSettings()));
+    $('btnSVG').onclick = exportSVGZip;
+    $('btnPNG').onclick = async () => download(`${baseName()}.png`, await pngBlob());
+    $('btnLoad').onclick = () => $('fileInput').click();
+    $('fileInput').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = () => { try { loadSculptureData(JSON.parse(r.result), file.name); } catch (err) { toast('Not valid JSON'); } };
+        r.readAsText(file);
+        e.target.value = '';
+    };
+
+    window.addEventListener('keydown', (e) => {
+        if (e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+        const k = e.key.toLowerCase();
+        if (k === ' ') { e.preventDefault(); generate(randomSeed()); }
+        else if (k === 'a') setAuto(!state.auto);
+        else if (k === 'f') addFavorite();
+        else if (k === 'arrowleft') stepHistory(-1);
+        else if (k === 'arrowright') stepHistory(1);
+        else if (k === 'e') { const v = state.explode > 1.05 ? 1 : 2.5; $('explode').value = v; $('explode').dispatchEvent(new Event('input')); }
+        else if (k === 't') { $('turntable').checked = !state.turntable; $('turntable').dispatchEvent(new Event('change')); }
+        else if (k === 'v') frameCamera('front');
+        else if (k === 's') exportBundle();
+        else if (['1', '2', '3'].includes(k)) toggleLock(+k - 1);
+    });
+}
+
+function renderFrameColorInputs() {
+    const host = $('frameColors');
+    host.innerHTML = state.frameColors.slice(0, 3).map((c, i) => `<input type="color" value="${c}" data-fc="${i}" title="Layer ${i + 1} frame">`).join('');
+    host.style.display = 'inline-flex';
+    host.style.gap = '3px';
+    host.oninput = (e) => {
+        const i = e.target.dataset.fc;
+        if (i === undefined) return;
+        state.frameColors[+i] = e.target.value;
+        state.frameScheme = 'custom';
+        $('frameScheme').value = 'custom';
+        const mesh = layerGroups[+i]?.getObjectByName('structure');
+        if (mesh) mesh.material.color.set(e.target.value);
+    };
+}
+
+function stepHistory(d) {
+    const i = historyIndex + d;
+    if (i < 0 || i >= history.length) return;
+    historyIndex = i;
+    setSculpture(history[i], { pushHistory: false });
+}
+
+// ------------------------------------------------------------------ go
+function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+}
+
+bind();
+applyBackground();
+resize();
+renderFavs();
+const hashSeed = parseInt((location.hash.match(/seed=(\d+)/) || [])[1], 10);
+generate(hashSeed > 0 ? hashSeed : randomSeed());
+animate();
+window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer };
+</script>
+</body>
+</html>

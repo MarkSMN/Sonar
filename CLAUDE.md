@@ -95,6 +95,14 @@ No npm, no build tools. All dependencies loaded as ES6 module imports in HTML fi
 |------|--------|
 | `cycles-250mm.html` | **HOMEBASE** — Wall sculpture, 4 workspace sizes, full SCAD export |
 | `cycles-1mm-plexi.html` | 1mm iridescent plexi variant — `lens_frame_height = 4.175mm`, test-printed and confirmed |
+| `cycles-3d.html` | **3D visualizer** — 3 layers on shared anchors, three.js render, auto-randomize, layer locking, favorites; exports JSON / one SCAD for all layers / render.sh / lens SVGs / per-layer homebase JSON |
+
+### Cycles 3D architecture
+
+- `js/cycles-engine.js` is **generated** from `cycles-250mm.html` by `python3 tools/build_engine.py` (copies the generator code by marker comments, wraps it in `createCyclesEngine()`, swaps `Date.now()` seeds for a seeded stream). Re-run the script after changing the homebase generator; never edit the engine by hand.
+- `js/cycles-parts.js` is the single source of physical geometry (legs/arcs/bridges match homebase `exportSCAD()` exactly) and writes SCAD, SVG and JSON. The viewer and the SCAD export both use it.
+- STLs come from OpenSCAD, not the browser: the bundle's `render.sh` runs the CLI per layer (`-D LAYER=n -D PART="structure"|"washers"|"lenses"`). About 1 minute per layer with OpenSCAD 2021.01.
+- Layer 1 is the front; its anchor holes are capped (`FRONT_LAYER`). SCAD uses the homebase's y-down coordinates.
 
 ## Shelved / Experimental Files
 
