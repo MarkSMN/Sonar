@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head><title>Three Test</title>
+<style>* { margin:0; padding:0; } body { background:#111; }</style>
+</head>
+<body>
+<canvas id="c" style="display:block"></canvas>
+<div id="msg" style="position:fixed;top:10px;left:10px;color:#0f0;font:14px monospace;background:rgba(0,0,0,.6);padding:8px"></div>
+
+<script type="module">
+const log = s => { document.getElementById('msg').innerHTML += s + '<br>'; };
+log('script started...');
+
+let THREE;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+  log('THREE loaded ✓ rev ' + THREE.REVISION);
+} catch(e) {
+  log('CDN FAILED: ' + e.message);
+  try {
+    THREE = await import('https://esm.sh/three@0.160.0');
+    log('esm.sh fallback loaded ✓');
+  } catch(e2) {
+    log('ALL IMPORTS FAILED: ' + e2.message);
+  }
+}
+
+if (!THREE) { log('No THREE — stopping.'); }
+else {
+  const canvas = document.getElementById('c');
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  log('Renderer created ✓');
+
+  const scene  = new THREE.Scene();
+  scene.background = new THREE.Color(0x222222);
+
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 100);
+  camera.position.set(0, 0, 4);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+  const light = new THREE.DirectionalLight(0xffffff, 1.5);
+  light.position.set(2, 3, 2);
+  scene.add(light);
+
+  const sphere = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 32, 32),
+    new THREE.MeshStandardMaterial({ color: 0x4488ff, roughness: 0.3 })
+  );
+  scene.add(sphere);
+  log('Sphere added ✓');
+
+  let t = 0;
+  function loop() {
+    requestAnimationFrame(loop);
+    t += 0.01;
+    sphere.rotation.y = t;
+    renderer.render(scene, camera);
+  }
+  loop();
+  log('Render loop running ✓');
+}
+</script>
+</body>
+</html>

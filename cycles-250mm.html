@@ -290,6 +290,23 @@
         </div>
 
         <div class="section">
+            <div class="section-title">Load Composition</div>
+            <div style="font-size: 10px; color: #888; margin-bottom: 8px; line-height: 1.4;">
+                Restore a previously exported JSON to return to that composition.
+            </div>
+            <input type="file" id="loadJSONInput" accept=".json" style="display: none;" onchange="loadJSONFile(event)">
+            <button onclick="document.getElementById('loadJSONInput').click()" style="background: #2a2a2a; color: #cccccc; font-size: 11px;">Load JSON…</button>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Snap Tubes</div>
+            <div style="font-size: 10px; color: #888; margin-bottom: 8px; line-height: 1.4;">
+                Export SCAD for random-height snap tubes — one per lens. Each tube snaps into its frame's inner hole via a 45° ridge.
+            </div>
+            <button onclick="exportSnapTubes()" style="background: #2a2a2a; color: #cccccc; font-size: 11px;">Export Snap Tubes SCAD…</button>
+        </div>
+
+        <div class="section">
             <div class="section-title">Workspace</div>
             <label style="display: flex; flex-direction: column; gap: 5px;">
                 <span style="font-size: 9px; color: #888; text-transform: uppercase; letter-spacing: 0.5px;">Format</span>
@@ -1473,6 +1490,69 @@
             generateWithStrategy();
         }
 
+        // Import function
+        function loadJSONFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    loadComposition(data);
+                    console.log(`✓ Loaded composition from ${file.name}`);
+                } catch (err) {
+                    console.error('Failed to load JSON:', err);
+                    alert(`Could not load composition:\n${err.message}`);
+                }
+            };
+            reader.onerror = () => {
+                alert('Failed to read file');
+            };
+            reader.readAsText(file);
+            event.target.value = '';   // reset so the same file can be re-loaded
+        }
+
+        function loadComposition(data) {
+            if (!data || !data.layers || !data.layers[0] || !Array.isArray(data.layers[0].frames)) {
+                throw new Error('Invalid composition: expected layers[0].frames array');
+            }
+
+            // Restore seeds so re-export stays reproducible
+            if (data.metadata) {
+                if (typeof data.metadata.seed === 'number')     currentSeed = data.metadata.seed;
+                if (typeof data.metadata.lensSeed === 'number') lensSeed    = data.metadata.lensSeed;
+                if (typeof data.metadata.legSeed === 'number')  legSeed     = data.metadata.legSeed;
+            }
+
+            // Restore rings
+            rings = data.layers[0].frames.map(f => ({
+                x: f.position.x,
+                y: f.position.y,
+                radius: f.radius,
+                color: f.color,
+                legType: f.legType || 'none',
+                adjacentRingIndex: f.adjacentRingIndex !== undefined ? f.adjacentRingIndex : -1
+            }));
+
+            // Restore anchors
+            anchors = Array.isArray(data.anchors)
+                ? data.anchors.map(a => ({
+                    x: a.position.x,
+                    y: a.position.y,
+                    radius: a.radius
+                }))
+                : [];
+
+            // Restore bridges
+            bridges = Array.isArray(data.bridges) ? data.bridges.slice() : [];
+
+            if (typeof updateInfo === 'function') updateInfo();
+            if (typeof draw === 'function')        draw();
+
+            console.log(`Restored: ${rings.length} lenses, ${anchors.length} anchors, ${bridges.length} bridges, seed=${currentSeed}`);
+        }
+
         // Export functions
         function exportJSON() {
             // Create JSON structure compatible with Python pipeline
@@ -1901,6 +1981,101 @@
             URL.revokeObjectURL(url);
 
             console.log(`✂️ Silhouette SVG exported for laser cutting (${rings.length} lenses, ${bridges.length} bridges)`);
+        }
+
+        function exportSnapTubes() {
+            if (!rings || rings.length === 0) {
+                alert('No composition to export. Generate first.');
+                return;
+            }
+
+            const TUBE_WALL    = 0.8;    // mm wall thickness
+            const RIDGE_PROJ   = 0.5;    // mm ridge projection outward from tube OD
+            const RIDGE_H      = 1.5;    // mm ridge total height (z extent)
+            const CLEARANCE    = 0.3;    // mm total diametric clearance (tube slides freely through inner hole)
+            const MIN_H        = 3.175;  // mm minimum tube height (0.125")
+            const MAX_H        = 38.1;   // mm maximum tube height (1.5")
+            const RIDGE_MARGIN = 2.0;    // mm minimum distance from tube end to ridge center
+
+            // Independent RNG stream so tubes are reproducible but don't affect composition
+            const tubeRng = seededRandom(currentSeed + 999999);
+
+            const tubes = rings.map((ring, i) => {
+                const innerHoleR = ring.radius - 2.4;            // frame inner hole radius (mm)
+                const tubeOD     = (innerHoleR * 2) - CLEARANCE; // tube outer diameter
+                const height     = MIN_H + tubeRng() * (MAX_H - MIN_H);
+                const ridgeMin   = RIDGE_MARGIN;
+                const ridgeMax   = Math.max(ridgeMin + 1, height - RIDGE_MARGIN);
+                const ridge_z    = ridgeMin + tubeRng() * (ridgeMax - ridgeMin);
+                return { index: i + 1, color: ring.color, radius: ring.radius, tubeOD, height, ridge_z };
+            });
+
+            // Layout: sort by OD descending, arrange in rows of 5 on build plate
+            const sorted = [...tubes].sort((a, b) => b.tubeOD - a.tubeOD);
+            const GAP = 5;
+            const TUBES_PER_ROW = 5;
+            let x = 0, y = 0, rowMaxOD = 0;
+            sorted.forEach((t, i) => {
+                t.layoutX = x + t.tubeOD / 2;
+                t.layoutY = y + t.tubeOD / 2;
+                rowMaxOD = Math.max(rowMaxOD, t.tubeOD);
+                x += t.tubeOD + GAP;
+                if ((i + 1) % TUBES_PER_ROW === 0) {
+                    x = 0;
+                    y += rowMaxOD + GAP;
+                    rowMaxOD = 0;
+                }
+            });
+
+            let scad = `// Cycles - Snap Tubes Export
+// Generated: ${new Date().toISOString()}
+// Seed: ${currentSeed}  |  ${tubes.length} tubes
+//
+// Each tube fits its matching lens frame inner hole.
+// Insert from front — 45° ridge snaps through inner hole and catches on frame face.
+// Tube height and ridge position are randomised per seed.
+//
+// Wall: ${TUBE_WALL}mm  |  Ridge projection: ${RIDGE_PROJ}mm  |  Ridge height: ${RIDGE_H}mm
+// Height range: ${MIN_H}mm (0.125") – ${MAX_H}mm (1.5")
+
+$fn = 64;
+
+module snap_tube(od, wall, height, ridge_z, ridge_proj, ridge_h) {
+    id = od - 2 * wall;
+    union() {
+        // Hollow cylinder body
+        difference() {
+            cylinder(h=height, r=od/2);
+            translate([0, 0, -0.1])
+                cylinder(h=height+0.2, r=id/2);
+        }
+        // Snap ridge — symmetric 45° triangular cross-section
+        translate([0, 0, ridge_z - ridge_h/2])
+            rotate_extrude()
+                polygon([
+                    [od/2,              0       ],
+                    [od/2 + ridge_proj, ridge_h/2],
+                    [od/2,              ridge_h ]
+                ]);
+    }
+}
+
+`;
+            sorted.forEach(t => {
+                scad += `// Tube ${t.index} — lens r=${t.radius.toFixed(1)}mm  OD=${t.tubeOD.toFixed(2)}mm  h=${t.height.toFixed(1)}mm  ridge@${t.ridge_z.toFixed(1)}mm\n`;
+                scad += `translate([${t.layoutX.toFixed(1)}, ${t.layoutY.toFixed(1)}, 0])\n`;
+                scad += `    snap_tube(od=${t.tubeOD.toFixed(3)}, wall=${TUBE_WALL}, height=${t.height.toFixed(2)}, ridge_z=${t.ridge_z.toFixed(2)}, ridge_proj=${RIDGE_PROJ}, ridge_h=${RIDGE_H});\n\n`;
+            });
+
+            const blob = new Blob([scad], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `snap_tubes_seed${currentSeed}.scad`;
+            link.click();
+            URL.revokeObjectURL(url);
+
+            console.log(`Snap tubes exported: ${tubes.length} tubes, seed ${currentSeed}`);
         }
 
         function exportAllFiles() {

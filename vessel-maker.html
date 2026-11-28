@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Vessel Maker</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { background:#111; color:#ddd; font-family:'Courier New',monospace; display:flex; height:100vh; overflow:hidden; }
+
+#sidebar {
+  width:240px; background:#181818; border-right:1px solid #2a2a2a;
+  padding:14px; overflow-y:auto; flex-shrink:0;
+  display:flex; flex-direction:column; gap:14px;
+}
+#profile-panel {
+  width:186px; background:#0e0e0e; border-right:1px solid #2a2a2a;
+  display:flex; flex-direction:column; flex-shrink:0;
+}
+.panel-title {
+  padding:7px 10px; font-size:9px; color:#555;
+  text-transform:uppercase; letter-spacing:1.5px;
+  border-bottom:1px solid #222; flex-shrink:0;
+}
+#profile-canvas { flex:1; display:block; cursor:crosshair; }
+#three-container { flex:1; overflow:hidden; position:relative; }
+#three-canvas { width:100%; height:100%; display:block; }
+#log { position:absolute; top:8px; left:8px; font-size:10px; color:#0f0; background:rgba(0,0,0,.7); padding:6px 8px; pointer-events:none; line-height:1.6; }
+
+section { display:flex; flex-direction:column; gap:8px; }
+h3 { font-size:9px; color:#555; text-transform:uppercase; letter-spacing:1.5px; }
+.row { display:grid; grid-template-columns:72px 1fr 38px; align-items:center; gap:6px; }
+.row label { font-size:10px; color:#777; }
+.row input[type=range] { accent-color:#5555dd; }
+.val { font-size:10px; color:#aaa; text-align:right; }
+.btn-row { display:flex; flex-wrap:wrap; gap:5px; }
+button {
+  padding:5px 8px; background:#222; border:1px solid #3a3a3a;
+  color:#aaa; font-family:inherit; font-size:10px;
+  cursor:pointer; border-radius:2px;
+}
+button:hover { background:#2d2d2d; border-color:#555; color:#ddd; }
+button.on { background:#1e1e3a; border-color:#5555dd; color:#99f; }
+.xbtn { width:100%; padding:7px; font-size:10px; background:#141428; border-color:#3333aa; color:#88c; }
+.xbtn:hover { background:#1a1a38; color:#bbf; }
+hr { border:none; border-top:1px solid #222; }
+.hint { font-size:9px; color:#444; line-height:1.5; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <section>
+    <h3>Vessel</h3>
+    <div class="row"><label>Height</label><input type="range" id="s-height" min="80" max="400" value="220" step="5"><span class="val" id="v-height">220mm</span></div>
+    <div class="row"><label>Max Radius</label><input type="range" id="s-radius" min="20" max="120" value="60" step="1"><span class="val" id="v-radius">60mm</span></div>
+  </section>
+  <hr>
+  <section>
+    <h3>Preset</h3>
+    <div class="btn-row" id="presets">
+      <button data-p="classic" class="on">Classic</button>
+      <button data-p="bulge">Bulge</button>
+      <button data-p="angular">Angular</button>
+      <button data-p="tulip">Tulip</button>
+      <button data-p="urn">Urn</button>
+      <button data-p="cylinder">Cylinder</button>
+      <button data-p="warp">Warp</button>
+    </div>
+    <p class="hint">Drag points · click gap to add<br>Right-click point to delete</p>
+  </section>
+  <hr>
+  <section>
+    <h3>Smileys</h3>
+    <div class="row"><label>Count</label><input type="range" id="s-count" min="0" max="50" value="12" step="1"><span class="val" id="v-count">12</span></div>
+    <div class="row"><label>Size (mm)</label><input type="range" id="s-size" min="4" max="50" value="16" step="1"><span class="val" id="v-size">16mm</span></div>
+    <div class="row"><label>Seed</label><input type="range" id="s-seed" min="1" max="999" value="42" step="1"><span class="val" id="v-seed">42</span></div>
+    <div class="btn-row"><button id="btn-rand">↺ Randomize</button></div>
+  </section>
+  <hr>
+  <section>
+    <h3>Material</h3>
+    <div class="btn-row" id="mats">
+      <button data-m="white" class="on">White</button>
+      <button data-m="clay">Clay</button>
+      <button data-m="dark">Dark</button>
+      <button data-m="metal">Metal</button>
+      <button data-m="glass">Glass</button>
+    </div>
+  </section>
+  <hr>
+  <section>
+    <h3>Export</h3>
+    <button class="xbtn" id="btn-vessel">⬡ Vessel Silhouette SVG</button>
+    <button class="xbtn" id="btn-stickers" style="margin-top:5px">☺ Sticker Sheet SVG</button>
+  </section>
+  <div class="hint" style="margin-top:auto">3D: drag to orbit · scroll zoom</div>
+</div>
+
+<div id="profile-panel">
+  <div class="panel-title">Profile Editor</div>
+  <canvas id="profile-canvas"></canvas>
+</div>
+
+<div id="three-container">
+  <canvas id="three-canvas"></canvas>
+  <div id="log"></div>
+</div>
+
+<script type="module">
+const log = s => { const el=document.getElementById('log'); el.innerHTML+=s+'<br>'; console.log(s); };
+log('starting...');
+
+// ── Imports ───────────────────────────────────────────────────────────────────
+
+let THREE, OrbitControls;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+  log('THREE r'+THREE.REVISION+' ✓');
+} catch(e) { log('THREE FAILED: '+e.message); }
+
+try {
+  const oc = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js');
+  OrbitControls = oc.OrbitControls;
+  log('OrbitControls ✓');
+} catch(e) { log('OrbitControls FAILED: '+e.message); }
+
+if (!THREE) { log('Cannot continue without THREE.'); }
+else {
+
+// ── Presets ───────────────────────────────────────────────────────────────────
+
+const PRESETS = {
+  classic:  [{r:.18,h:0},{r:.40,h:.06},{r:.48,h:.28},{r:.55,h:.52},{r:.42,h:.76},{r:.22,h:.88},{r:.32,h:1}],
+  bulge:    [{r:.20,h:0},{r:.38,h:.08},{r:.80,h:.42},{r:.68,h:.66},{r:.30,h:.85},{r:.28,h:1}],
+  angular:  [{r:.30,h:0},{r:.30,h:.02},{r:.60,h:.06},{r:.60,h:.55},{r:.24,h:.60},{r:.24,h:.95},{r:.36,h:1}],
+  tulip:    [{r:.15,h:0},{r:.28,h:.10},{r:.33,h:.32},{r:.28,h:.58},{r:.20,h:.72},{r:.52,h:.90},{r:.65,h:1}],
+  urn:      [{r:.28,h:0},{r:.50,h:.12},{r:.65,h:.38},{r:.52,h:.68},{r:.18,h:.80},{r:.16,h:.93},{r:.20,h:1}],
+  cylinder: [{r:.40,h:0},{r:.40,h:.04},{r:.40,h:.96},{r:.40,h:1}],
+  warp:     [{r:.15,h:0},{r:.50,h:.15},{r:.25,h:.35},{r:.60,h:.55},{r:.25,h:.75},{r:.45,h:.90},{r:.28,h:1}],
+};
+const clone = p => JSON.parse(JSON.stringify(p));
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+const S = { height:220, radius:60, count:12, size:16, seed:42, mat:'white', profile:clone(PRESETS.classic) };
+
+// ── Interpolation ─────────────────────────────────────────────────────────────
+
+function interp(cpts, n=100) {
+  const sorted = [...cpts].sort((a,b)=>a.h-b.h);
+  const v2s = sorted.map(p=>new THREE.Vector2(p.r, p.h));
+  if (v2s.length < 2) return v2s;
+  const ext0 = v2s[0].clone().addScaledVector(v2s[1].clone().sub(v2s[0]), -.2);
+  const extN = v2s[v2s.length-1].clone().addScaledVector(v2s[v2s.length-1].clone().sub(v2s[v2s.length-2]), .2);
+  return new THREE.SplineCurve([ext0,...v2s,extN]).getPoints(n)
+    .map(p=>new THREE.Vector2(Math.max(.001,p.x), p.y));
+}
+
+// ── Three.js Setup ────────────────────────────────────────────────────────────
+
+const container = document.getElementById('three-container');
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+log('renderer ✓');
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111111);
+
+const camera = new THREE.PerspectiveCamera(42, container.clientWidth/container.clientHeight, 1, 5000);
+camera.position.set(0, 110, 320);
+
+let controls = null;
+if (OrbitControls) {
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = .05;
+  controls.target.set(0,100,0);
+  log('controls ✓');
+}
+
+scene.add(new THREE.AmbientLight(0xffffff, .5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(150, 400, 200); sun.castShadow = true; scene.add(sun);
+const fill = new THREE.DirectionalLight(0x8899ff, .4);
+fill.position.set(-200, 100, -100); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffc080, .5);
+rim.position.set(0, -50, -300); scene.add(rim);
+
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(300,64),
+  new THREE.MeshStandardMaterial({color:0x1a1a1a, roughness:.9})
+);
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+log('scene ✓');
+
+// ── Materials ─────────────────────────────────────────────────────────────────
+
+const MATS = {
+  white: ()=>new THREE.MeshStandardMaterial({color:0xf0f0eb,roughness:.4,metalness:0}),
+  clay:  ()=>new THREE.MeshStandardMaterial({color:0xc8845a,roughness:.85,metalness:0}),
+  dark:  ()=>new THREE.MeshStandardMaterial({color:0x1e1e24,roughness:.5,metalness:.15}),
+  metal: ()=>new THREE.MeshStandardMaterial({color:0xc8c8c8,roughness:.15,metalness:.95}),
+  glass: ()=>new THREE.MeshPhysicalMaterial({color:0xddeeff,roughness:.05,transmission:.8,transparent:true,thickness:2,ior:1.5}),
+};
+
+// ── Smiley texture ────────────────────────────────────────────────────────────
+
+let smTex = null;
+function buildSmTex() {
+  const c=document.createElement('canvas'); c.width=c.height=128;
+  const x=c.getContext('2d');
+  const r=56, cx=64, cy=64;
+  x.fillStyle='#ffe84d'; x.beginPath(); x.arc(cx,cy,r,0,Math.PI*2); x.fill();
+  x.strokeStyle='#111'; x.lineWidth=5; x.stroke();
+  x.fillStyle='#111';
+  x.beginPath(); x.arc(cx-r*.28,cy-r*.2,r*.12,0,Math.PI*2); x.fill();
+  x.beginPath(); x.arc(cx+r*.28,cy-r*.2,r*.12,0,Math.PI*2); x.fill();
+  x.strokeStyle='#111'; x.lineWidth=5; x.lineCap='round';
+  x.beginPath(); x.arc(cx,cy+r*.05,r*.43,.12*Math.PI,.88*Math.PI); x.stroke();
+  smTex = new THREE.CanvasTexture(c);
+}
+
+// ── Vessel + Smileys ──────────────────────────────────────────────────────────
+
+let vesselMesh = null;
+const smGroup = new THREE.Group(); scene.add(smGroup);
+
+function rebuild() {
+  if (vesselMesh) { scene.remove(vesselMesh); vesselMesh.geometry.dispose(); vesselMesh.material.dispose(); }
+  const pts = interp(S.profile, 100);
+  const lathe = pts.map(p=>new THREE.Vector2(p.x*S.radius, p.y*S.height));
+  vesselMesh = new THREE.Mesh(new THREE.LatheGeometry(lathe,96), MATS[S.mat]());
+  vesselMesh.castShadow = true;
+  scene.add(vesselMesh);
+  if (controls) controls.target.set(0, S.height*.45, 0);
+  rebuildSmileys();
+}
+
+function rebuildSmileys() {
+  while(smGroup.children.length){const m=smGroup.children[0];smGroup.remove(m);m.geometry.dispose();m.material.dispose();}
+  if(!smTex) buildSmTex();
+  const pts=interp(S.profile,100);
+  const rng=lcg(S.seed);
+  const golden=Math.PI*(3-Math.sqrt(5));
+  const sR=S.size/2;
+  for(let i=0;i<S.count;i++){
+    const vt=(i+.5)/S.count;
+    const ut=((i*golden/(Math.PI*2))%1+(rng()-.5)*.08+1)%1;
+    const v=Math.max(.04,Math.min(.96,vt+(rng()-.5)*(1/S.count)*.4));
+    const idx=v*(pts.length-1);
+    const ii=Math.min(Math.floor(idx),pts.length-2);
+    const t=idx-ii;
+    const pr=(pts[ii].x*(1-t)+pts[ii+1].x*t)*S.radius;
+    const ph=(pts[ii].y*(1-t)+pts[ii+1].y*t)*S.height;
+    const dr=(pts[ii+1].x-pts[ii].x)*S.radius;
+    const dh=(pts[ii+1].y-pts[ii].y)*S.height;
+    const len=Math.sqrt(dr*dr+dh*dh)||1;
+    const angle=ut*Math.PI*2;
+    const cos=Math.cos(angle), sin=Math.sin(angle);
+    const nr=dh/len, nh=-dr/len;
+    const nx=nr*cos, ny=nh, nz=nr*sin;
+    const geo=new THREE.CircleGeometry(sR,24);
+    const mat=new THREE.MeshBasicMaterial({map:smTex,transparent:true,depthWrite:false,side:THREE.DoubleSide});
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.position.set(pr*cos+nx*.8, ph+ny*.8, pr*sin+nz*.8);
+    const normal=new THREE.Vector3(nx,ny,nz).normalize();
+    const upV=Math.abs(normal.y)<.99?new THREE.Vector3(0,1,0):new THREE.Vector3(1,0,0);
+    const tu=new THREE.Vector3().crossVectors(upV,normal).normalize();
+    const tv=new THREE.Vector3().crossVectors(normal,tu);
+    mesh.setRotationFromMatrix(new THREE.Matrix4().makeBasis(tu,tv,normal));
+    smGroup.add(mesh);
+  }
+}
+
+function lcg(seed){let s=seed; return()=>{s=(s*1664525+1013904223)&0xffffffff;return(s>>>0)/0xffffffff;};}
+
+// ── Profile Canvas ────────────────────────────────────────────────────────────
+
+const pc=document.getElementById('profile-canvas');
+const px=pc.getContext('2d');
+let dragI=-1;
+
+function resizePC(){
+  const panel=document.getElementById('profile-panel');
+  pc.width=panel.clientWidth; pc.height=panel.clientHeight-26; drawPC();
+}
+
+function pToC(p){const pad=18,cx=pc.width/2,usW=pc.width/2-pad,usH=pc.height-pad*2; return{x:cx+p.r*usW,y:pad+(1-p.h)*usH};}
+function cToP(x,y){const pad=18,cx=pc.width/2,usW=pc.width/2-pad,usH=pc.height-pad*2; return{r:Math.max(.02,Math.min(1,(x-cx)/usW)),h:Math.max(0,Math.min(1,1-(y-pad)/usH))};}
+
+function drawPC(){
+  const W=pc.width,H=pc.height,pad=18;
+  px.fillStyle='#0b0b0b'; px.fillRect(0,0,W,H);
+  px.strokeStyle='#181818'; px.lineWidth=1;
+  for(let i=0;i<=8;i++){const y=pad+i/8*(H-pad*2);px.beginPath();px.moveTo(0,y);px.lineTo(W,y);px.stroke();}
+  px.strokeStyle='#252525'; px.setLineDash([3,5]);
+  px.beginPath();px.moveTo(W/2,pad);px.lineTo(W/2,H-pad);px.stroke();
+  px.setLineDash([]);
+  const ipts=interp(S.profile,80);
+  if(ipts.length>1){
+    px.strokeStyle='#222244'; px.lineWidth=1.5; px.beginPath();
+    ipts.forEach((p,i)=>{const c=pToC(p),mx=W/2-(c.x-W/2); i?px.lineTo(mx,c.y):px.moveTo(mx,c.y);}); px.stroke();
+    px.strokeStyle='#5555dd'; px.lineWidth=2; px.beginPath();
+    ipts.forEach((p,i)=>{const c=pToC(p); i?px.lineTo(c.x,c.y):px.moveTo(c.x,c.y);}); px.stroke();
+  }
+  [...S.profile].sort((a,b)=>a.h-b.h).forEach(p=>{
+    const c=pToC(p);
+    px.fillStyle='#5555dd'; px.strokeStyle='#aaaaff'; px.lineWidth=1.5;
+    px.beginPath();px.arc(c.x,c.y,5,0,Math.PI*2);px.fill();px.stroke();
+  });
+}
+
+function nearPt(x,y,thresh=14){
+  let best=-1,bd=thresh;
+  S.profile.forEach((p,i)=>{const c=pToC(p),d=Math.hypot(c.x-x,c.y-y);if(d<bd){bd=d;best=i;}});
+  return best;
+}
+
+pc.addEventListener('mousedown',e=>{
+  const r=pc.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  if(e.button===2){const i=nearPt(x,y);if(i>=0&&S.profile.length>3){S.profile.splice(i,1);drawPC();rebuild();}return;}
+  const i=nearPt(x,y);
+  if(i>=0){dragI=i;}else{S.profile.push(cToP(x,y));drawPC();rebuild();}
+});
+pc.addEventListener('mousemove',e=>{
+  if(dragI<0)return;
+  const r=pc.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  const p=cToP(x,y);S.profile[dragI].r=p.r;S.profile[dragI].h=p.h;drawPC();rebuild();
+});
+pc.addEventListener('mouseup',()=>{dragI=-1;});
+pc.addEventListener('contextmenu',e=>e.preventDefault());
+
+// ── Sliders ───────────────────────────────────────────────────────────────────
+
+function bindSlider(id,key,valId,unit,full){
+  const el=document.getElementById(id),vEl=document.getElementById(valId);
+  el.value=S[key]; vEl.textContent=S[key]+(unit||'');
+  el.addEventListener('input',()=>{S[key]=parseFloat(el.value);vEl.textContent=S[key]+(unit||'');full?rebuild():rebuildSmileys();});
+}
+bindSlider('s-height','height','v-height','mm',true);
+bindSlider('s-radius','radius','v-radius','mm',true);
+bindSlider('s-count','count','v-count','',false);
+bindSlider('s-size','size','v-size','mm',false);
+bindSlider('s-seed','seed','v-seed','',false);
+
+document.getElementById('presets').addEventListener('click',e=>{
+  const b=e.target.closest('[data-p]');if(!b)return;
+  S.profile=clone(PRESETS[b.dataset.p]);
+  document.querySelectorAll('[data-p]').forEach(btn=>btn.classList.toggle('on',btn===b));
+  drawPC();rebuild();
+});
+document.getElementById('mats').addEventListener('click',e=>{
+  const b=e.target.closest('[data-m]');if(!b)return;
+  S.mat=b.dataset.m;
+  document.querySelectorAll('[data-m]').forEach(btn=>btn.classList.toggle('on',btn===b));
+  if(vesselMesh){vesselMesh.material.dispose();vesselMesh.material=MATS[S.mat]();}
+});
+document.getElementById('btn-rand').addEventListener('click',()=>{
+  S.seed=Math.floor(Math.random()*999)+1;
+  document.getElementById('s-seed').value=S.seed;
+  document.getElementById('v-seed').textContent=S.seed;
+  rebuildSmileys();
+});
+
+// ── SVG Export ────────────────────────────────────────────────────────────────
+
+document.getElementById('btn-vessel').addEventListener('click',()=>{
+  const pts=interp(S.profile,150);
+  const mg=10,H=S.height,R=S.radius;
+  const svgW=R*2+mg*2, svgH=H+mg*2;
+  const right=pts.map(p=>({x:mg+R+p.x*R,y:mg+(1-p.y)*H}));
+  const left=[...pts].reverse().map(p=>({x:mg+R-p.x*R,y:mg+(1-p.y)*H}));
+  const d=[...right,...left].map((p,i)=>`${i?'L':'M'}${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')+'Z';
+  dlSVG(`<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}mm" height="${svgH}mm" viewBox="0 0 ${svgW} ${svgH}"><path d="${d}" fill="#000"/></svg>`,'vessel.svg');
+});
+
+document.getElementById('btn-stickers').addEventListener('click',()=>{
+  const n=S.count,r=S.size/2,cols=6;
+  const rows=Math.ceil(n/cols),sp=r*3,mg=r*1.2;
+  const W=cols*sp+mg*2,H=rows*sp+mg*2;
+  let g='';
+  for(let i=0;i<n;i++){
+    const cx=mg+(i%cols)*sp+sp/2,cy=mg+Math.floor(i/cols)*sp+sp/2;
+    const sw=(r*.07).toFixed(1),er=(r*.12).toFixed(1),ew=(r*.09).toFixed(1);
+    const ex=(-r*.28).toFixed(1),ey=(-r*.2).toFixed(1),ex2=(r*.28).toFixed(1);
+    const mx=(-r*.42).toFixed(1),mey=(r*.1).toFixed(1),mx2=(r*.42).toFixed(1),ar=(r*.48).toFixed(1);
+    g+=`<g transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})">`;
+    g+=`<circle r="${r.toFixed(1)}" fill="#ffe84d" stroke="#111" stroke-width="${sw}"/>`;
+    g+=`<circle cx="${ex}" cy="${ey}" r="${er}" fill="#111"/>`;
+    g+=`<circle cx="${ex2}" cy="${ey}" r="${er}" fill="#111"/>`;
+    g+=`<path d="M${mx},${mey} A${ar},${ar} 0 0,1 ${mx2},${mey}" fill="none" stroke="#111" stroke-width="${ew}" stroke-linecap="round"/>`;
+    g+=`</g>`;
+  }
+  dlSVG(`<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(1)}mm" height="${H.toFixed(1)}mm" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}"><rect width="${W.toFixed(1)}" height="${H.toFixed(1)}" fill="white"/>${g}</svg>`,'stickers.svg');
+});
+
+function dlSVG(svg,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));a.download=name;a.click();}
+
+// ── Resize + Loop ─────────────────────────────────────────────────────────────
+
+function onResize(){
+  const W=container.clientWidth, H=container.clientHeight;
+  renderer.setSize(W,H); camera.aspect=W/H; camera.updateProjectionMatrix();
+  resizePC();
+}
+window.addEventListener('resize', onResize);
+function loop(){requestAnimationFrame(loop); if(controls)controls.update(); renderer.render(scene,camera);}
+
+log('init...');
+onResize();
+rebuild();
+log('vessel built ✓');
+loop();
+log('loop running ✓');
+
+} // end if THREE
+</script>
+</body>
+</html>

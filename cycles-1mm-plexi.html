@@ -280,6 +280,15 @@
         </div>
 
         <div class="section">
+            <div class="section-title">Load Composition</div>
+            <div style="font-size: 10px; color: #888; margin-bottom: 8px; line-height: 1.4;">
+                Restore a previously exported JSON to return to that composition.
+            </div>
+            <input type="file" id="loadJSONInput" accept=".json" style="display: none;" onchange="loadJSONFile(event)">
+            <button onclick="document.getElementById('loadJSONInput').click()" style="background: #2a2a2a; color: #cccccc; font-size: 11px;">Load JSON…</button>
+        </div>
+
+        <div class="section">
             <div class="section-title">Export</div>
             <div style="margin-bottom: 12px;">
                 <label for="folderName" style="display: block; margin-bottom: 4px; font-size: 11px; color: #999;">Folder Name:</label>
@@ -1471,6 +1480,69 @@
 
             // Generate rings using current strategy
             generateWithStrategy();
+        }
+
+        // Import function
+        function loadJSONFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    loadComposition(data);
+                    console.log(`✓ Loaded composition from ${file.name}`);
+                } catch (err) {
+                    console.error('Failed to load JSON:', err);
+                    alert(`Could not load composition:\n${err.message}`);
+                }
+            };
+            reader.onerror = () => {
+                alert('Failed to read file');
+            };
+            reader.readAsText(file);
+            event.target.value = '';   // reset so the same file can be re-loaded
+        }
+
+        function loadComposition(data) {
+            if (!data || !data.layers || !data.layers[0] || !Array.isArray(data.layers[0].frames)) {
+                throw new Error('Invalid composition: expected layers[0].frames array');
+            }
+
+            // Restore seeds so re-export stays reproducible
+            if (data.metadata) {
+                if (typeof data.metadata.seed === 'number')     currentSeed = data.metadata.seed;
+                if (typeof data.metadata.lensSeed === 'number') lensSeed    = data.metadata.lensSeed;
+                if (typeof data.metadata.legSeed === 'number')  legSeed     = data.metadata.legSeed;
+            }
+
+            // Restore rings
+            rings = data.layers[0].frames.map(f => ({
+                x: f.position.x,
+                y: f.position.y,
+                radius: f.radius,
+                color: f.color,
+                legType: f.legType || 'none',
+                adjacentRingIndex: f.adjacentRingIndex !== undefined ? f.adjacentRingIndex : -1
+            }));
+
+            // Restore anchors
+            anchors = Array.isArray(data.anchors)
+                ? data.anchors.map(a => ({
+                    x: a.position.x,
+                    y: a.position.y,
+                    radius: a.radius
+                }))
+                : [];
+
+            // Restore bridges
+            bridges = Array.isArray(data.bridges) ? data.bridges.slice() : [];
+
+            if (typeof updateInfo === 'function') updateInfo();
+            if (typeof draw === 'function')        draw();
+
+            console.log(`Restored: ${rings.length} lenses, ${anchors.length} anchors, ${bridges.length} bridges, seed=${currentSeed}`);
         }
 
         // Export functions

@@ -7,3 +7,12 @@ test files/**/*.stl
 
 # Other large binaries
 *.ai
+
+# Local Claude Code settings and worktrees
+.claude/
+
+# Local symlink
+lander
+
+# Separate git repo
+Alien Lander project/

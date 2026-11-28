@@ -166,39 +166,29 @@
     </div>
 
     <div id="sidebar">
-        <h1 style="font-size: 24px; color: #ffffff; font-weight: 600;">CYCLES 2.2</h1>
-        <p style="font-size: 11px; color: #999; margin-top: 4px; margin-bottom: 12px;">250mm Wall Sculpture</p>
+        <h1 style="font-size: 16px; color: #ffffff; font-weight: 400;">CYCLES 2.2</h1>
 
         <div class="section">
             <div class="section-title">Instructions</div>
-            <div style="font-size: 12px; line-height: 1.6; color: #999999;">
-                <p style="margin-bottom: 8px;">Drag anchors to adjust triangulation</p>
-                <p style="margin-bottom: 8px;">A: Add random lens (at mouse)</p>
-                <p style="margin-bottom: 8px;">Click lens + D: Delete lens</p>
-                <p style="margin-bottom: 8px;">Click lens + K: Remove legs</p>
-                <p style="margin-bottom: 8px;">Click lens + R: Cycle leg type</p>
-                <p style="margin-bottom: 8px;">Click lens + ↑/↓: Resize lens</p>
-                <p style="margin-bottom: 8px;">Space: New composition</p>
-                <p style="margin-bottom: 8px;">Z: Cycle lens strategy</p>
-                <p style="margin-bottom: 8px;">N: Regenerate lenses</p>
-                <p style="margin-bottom: 8px;">J: Cycle leg strategy</p>
-                <p style="margin-bottom: 8px;">M: Regenerate legs</p>
-                <p style="margin-bottom: 8px;">B: Cycle bridge</p>
-                <p style="margin-bottom: 8px;">Shift+B: Add bridge</p>
-                <p style="margin-bottom: 8px;">Alt+B: Delete last bridge</p>
-                <p style="margin-bottom: 8px;">P: Cycle color palette</p>
-                <p style="margin-bottom: 8px;">L: Toggle legs display</p>
+            <div style="font-size: 11px; line-height: 1.4; color: #999999;">
+                <p style="margin-bottom: 4px;">Drag anchors to adjust triangulation</p>
+                <p style="margin-bottom: 4px;">A: Add random lens (at mouse)</p>
+                <p style="margin-bottom: 4px;">Click lens + D: Delete lens</p>
+                <p style="margin-bottom: 4px;">Click lens + K: Remove legs</p>
+                <p style="margin-bottom: 4px;">Click lens + R: Cycle leg type</p>
+                <p style="margin-bottom: 4px;">Click lens + ↑/↓: Resize lens</p>
+                <p style="margin-bottom: 4px;">Space: New composition</p>
+                <p style="margin-bottom: 4px;">Z: Cycle lens strategy</p>
+                <p style="margin-bottom: 4px;">N: Regenerate lenses</p>
+                <p style="margin-bottom: 4px;">J: Cycle leg strategy</p>
+                <p style="margin-bottom: 4px;">M: Regenerate legs</p>
+                <p style="margin-bottom: 4px;">B: Cycle bridge</p>
+                <p style="margin-bottom: 4px;">Shift+B: Add bridge</p>
+                <p style="margin-bottom: 4px;">Alt+B: Delete last bridge</p>
+                <p style="margin-bottom: 4px;">P: Cycle color palette</p>
+                <p style="margin-bottom: 4px;">L: Toggle legs display</p>
                 <p>C: Toggle colors</p>
             </div>
-        </div>
-
-        <div class="section">
-            <div class="section-title">Export</div>
-            <div style="margin-bottom: 12px;">
-                <label for="folderName" style="display: block; margin-bottom: 4px; font-size: 11px; color: #999;">Folder Name:</label>
-                <input type="text" id="folderName" value="CYCLES-250-001" style="width: 100%; padding: 6px; background: #2a2a2a; border: 1px solid #555; color: #fff; font-size: 12px; border-radius: 3px;">
-            </div>
-            <button onclick="exportAllFiles()" style="background: #3a3a3a; color: #00ff00; font-weight: 600;">Commit Composition</button>
         </div>
 
         <div class="section">
@@ -211,10 +201,30 @@
                 <input type="checkbox" id="showColors" checked onchange="draw()">
                 Colored Lenses
             </label>
-            <label>
+            <label style="color: #888;">
                 <input type="checkbox" id="stealthMode" onchange="draw()">
                 Stealth Mode
             </label>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Lens Scale</div>
+            <div style="margin-bottom: 8px;">
+                <label style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                    <span style="font-size: 11px; color: #999;">Scale Factor</span>
+                    <span id="lensScaleValue" style="font-size: 11px; color: #cccccc; font-weight: 600;">100%</span>
+                </label>
+                <input type="range" id="lensScaleSlider" min="30" max="150" value="100" step="5"
+                       onchange="updateLensScale(this.value)"
+                       oninput="document.getElementById('lensScaleValue').textContent = this.value + '%'"
+                       style="width: 100%; cursor: pointer; accent-color: #666666;">
+                <div style="display: flex; justify-content: space-between; font-size: 9px; color: #666; margin-top: 4px;">
+                    <span>30%</span>
+                    <span style="color: #888;">60% (Desktop)</span>
+                    <span>150%</span>
+                </div>
+            </div>
+            <button onclick="resetLensScale()" style="background: #2a2a2a; color: #888; font-size: 10px; padding: 4px 8px;">Reset to 100%</button>
         </div>
 
         <div class="section">
@@ -268,6 +278,46 @@
                 <span class="info-value">5</span>
             </div>
         </div>
+
+        <div class="section">
+            <div class="section-title">Export</div>
+            <div style="margin-bottom: 12px;">
+                <label for="folderName" style="display: block; margin-bottom: 4px; font-size: 11px; color: #999;">Folder Name:</label>
+                <input type="text" id="folderName" value="cycles_2_2_xx" style="width: 100%; padding: 6px; background: #2a2a2a; border: 1px solid #555; color: #fff; font-size: 12px; border-radius: 3px; font-family: Georgia, serif;">
+            </div>
+            <button onclick="exportAllFiles()" style="background: #3a3a3a; color: #cccccc; font-weight: 500;">Commit Composition</button>
+            <button onclick="exportSilhouetteSVG()" style="background: #2a2a2a; color: #cccccc; font-size: 11px; margin-top: 6px;">Silhouette</button>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Load Composition</div>
+            <div style="font-size: 10px; color: #888; margin-bottom: 8px; line-height: 1.4;">
+                Restore a previously exported JSON to return to that composition.
+            </div>
+            <input type="file" id="loadJSONInput" accept=".json" style="display: none;" onchange="loadJSONFile(event)">
+            <button onclick="document.getElementById('loadJSONInput').click()" style="background: #2a2a2a; color: #cccccc; font-size: 11px;">Load JSON…</button>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Snap Tubes</div>
+            <div style="font-size: 10px; color: #888; margin-bottom: 8px; line-height: 1.4;">
+                Export SCAD for random-height snap tubes — one per lens. Each tube snaps into its frame's inner hole via a 45° ridge.
+            </div>
+            <button onclick="exportSnapTubes()" style="background: #2a2a2a; color: #cccccc; font-size: 11px;">Export Snap Tubes SCAD…</button>
+        </div>
+
+        <div class="section">
+            <div class="section-title">Workspace</div>
+            <label style="display: flex; flex-direction: column; gap: 5px;">
+                <span style="font-size: 9px; color: #888; text-transform: uppercase; letter-spacing: 0.5px;">Format</span>
+                <select id="workspaceSelect" onchange="changeWorkspace()" style="background: #2a2a2a; color: #cccccc; border: 1px solid #444; padding: 6px 8px; font-family: 'Courier New', monospace; font-size: 11px; cursor: pointer; border-radius: 2px;">
+                    <option value="square">Square (250×250mm)</option>
+                    <option value="tall">Tall (125×250mm)</option>
+                    <option value="wide">Wide (250×125mm)</option>
+                    <option value="desktop">Desktop (152×152mm)</option>
+                </select>
+            </label>
+        </div>
     </div>
 
     <script>
@@ -280,15 +330,33 @@
         const ANCHOR_DIAMETER = 6.36;   // mm (circle diameter)
         const ANCHOR_HOLE_SIZE = 2.8;   // mm (square hole)
 
+        // Workspace configurations
+        const WORKSPACES = {
+            desktop: { width: 152, height: 152, name: 'Desktop (152×152mm)' },
+            tall: { width: 125, height: 250, name: 'Tall (125×250mm)' },
+            wide: { width: 250, height: 125, name: 'Wide (250×125mm)' },
+            square: { width: 250, height: 250, name: 'Square (250×250mm)' }
+        };
+
+        let currentWorkspace = 'square'; // Default to square
+        let BOUNDARY_WIDTH = WORKSPACES[currentWorkspace].width;
+        let BOUNDARY_HEIGHT = WORKSPACES[currentWorkspace].height;
+
+        // Ground plane helper (dynamically calculated)
+        function getGroundPlane() {
+            return BOUNDARY_HEIGHT / 2;
+        }
+
         // Scale for display
         const SCALE = 2.4;              // Adjusted for 250mm workspace to fit 1200px canvas
         const CENTER_X = canvas.width / 2;
         const CENTER_Y = canvas.height / 2;
-        const BOUNDARY = 250;           // mm (work area) - WALL SCULPTURE 250mm × 250mm print bed
+        const BOUNDARY = 250;           // Legacy - max dimension for backwards compatibility
 
         // User-adjustable parameters
         let MAX_LENS_COUNT = 25;        // Increased for larger workspace
         let MAX_LEG_COUNT = 8;          // Increased for larger workspace
+        let lensScale = 1.0;            // Global lens scale multiplier (0.3 to 1.5)
 
         let anchors = [];
         let rings = [];
@@ -379,6 +447,41 @@
                 minLenses: 20,
                 maxLenses: 35,
                 radiusMode: 'halo'
+            },
+            {
+                name: 'Vogel Spiral',
+                description: 'Sunflower/pinecone pattern (golden angle)',
+                minLenses: 15,
+                maxLenses: 30,
+                radiusMode: 'spiral'
+            },
+            {
+                name: 'Force Physics',
+                description: 'Self-organizing repulsion simulation',
+                minLenses: 12,
+                maxLenses: 25,
+                radiusMode: 'physics'
+            },
+            {
+                name: 'Triangulated Core',
+                description: 'Lenses only inside anchor triangle',
+                minLenses: 8,
+                maxLenses: 18,
+                radiusMode: 'inside_triangle'
+            },
+            {
+                name: 'Void Triangle',
+                description: 'Lenses only outside anchor triangle',
+                minLenses: 10,
+                maxLenses: 20,
+                radiusMode: 'outside_triangle'
+            },
+            {
+                name: 'Wave Flow',
+                description: 'Sine wave paths with interference patterns',
+                minLenses: 12,
+                maxLenses: 24,
+                radiusMode: 'wave'
             }
         ];
 
@@ -695,6 +798,31 @@
                 case 'halo':
                     // Halo - one giant lens + swarm of tiny lenses
                     generateHalo(targetCount);
+                    break;
+
+                case 'spiral':
+                    // Vogel Spiral - sunflower/pinecone pattern
+                    generateVogelSpiral(targetCount);
+                    break;
+
+                case 'physics':
+                    // Force-Directed Physics - self-organizing repulsion
+                    generateForcePhysics(targetCount);
+                    break;
+
+                case 'inside_triangle':
+                    // Triangulated Core - lenses inside anchor triangle
+                    generateTriangulatedCore(targetCount);
+                    break;
+
+                case 'outside_triangle':
+                    // Void Triangle - lenses outside anchor triangle
+                    generateVoidTriangle(targetCount);
+                    break;
+
+                case 'wave':
+                    // Wave Flow - sine wave paths with interference
+                    generateWaveFlow(targetCount);
                     break;
             }
 
@@ -1211,47 +1339,58 @@
             attempts = 0;
 
             // 🌌 CONSTELLATION PATTERNS - 6 different anchor formations
+            // Dynamic boundary constraints based on current workspace
+            const MAX_ANCHOR_X = (BOUNDARY_WIDTH / 2) - 5; // mm from center (minus anchor radius)
+            const MAX_ANCHOR_Y = (BOUNDARY_HEIGHT / 2) - 5;
+            const MAX_RADIUS = Math.min(MAX_ANCHOR_X, MAX_ANCHOR_Y) * 0.9; // 90% of smaller dimension
+
             const constellationType = Math.floor(rng() * 6);
             anchors = [];
 
             switch(constellationType) {
-                case 0: // Classic Triangle - CONSTRAINED to 250mm workspace
-                    const MAX_ANCHOR_POS = 120; // mm from center (125mm workspace/2 - 5mm anchor radius)
-                    const baseRadius = rng() * 50 + 60; // 60-110mm (scaled up for wall)
+                case 0: // Classic Triangle - CONSTRAINED to current workspace
+                    const baseRadius = Math.min(rng() * 50 + 60, MAX_RADIUS); // Constrain to workspace
                     const jitter = 0.3;
                     const variation = 25;
                     for (let i = 0; i < 3; i++) {
                         const angle = (i / 3) * Math.PI * 2 + (rng() - 0.5) * jitter;
-                        const radius = Math.min(baseRadius + (rng() - 0.5) * variation, MAX_ANCHOR_POS);
+                        const radius = baseRadius + (rng() - 0.5) * variation;
+                        const x = Math.cos(angle) * radius;
+                        const y = Math.sin(angle) * radius;
+                        // Clamp to workspace bounds
                         anchors.push({
-                            x: Math.cos(angle) * radius,
-                            y: Math.sin(angle) * radius,
+                            x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, x)),
+                            y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, y)),
                             radius: ANCHOR_DIAMETER / 2
                         });
                     }
                     console.log('🔺 Classic Triangle');
                     break;
 
-                case 1: // Tight Cluster (close together)
-                    const clusterRadius = rng() * 25 + 25; // 25-50mm (scaled up for wall)
+                case 1: // Tight Cluster (close together) - always fits
+                    const clusterRadius = rng() * 25 + 25; // 25-50mm (always safe)
                     for (let i = 0; i < 3; i++) {
                         const angle = (i / 3) * Math.PI * 2 + (rng() - 0.5) * 0.5;
+                        const x = Math.cos(angle) * clusterRadius;
+                        const y = Math.sin(angle) * clusterRadius;
                         anchors.push({
-                            x: Math.cos(angle) * clusterRadius,
-                            y: Math.sin(angle) * clusterRadius,
+                            x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, x)),
+                            y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, y)),
                             radius: ANCHOR_DIAMETER / 2
                         });
                     }
                     console.log('⭐ Tight Cluster');
                     break;
 
-                case 2: // Wide Triangle (spread out) - CONSTRAINED to 250mm
-                    const wideRadius = rng() * 25 + 90; // 90-115mm (scaled up for wall)
+                case 2: // Wide Triangle (spread out) - CONSTRAINED
+                    const wideRadius = Math.min(rng() * 25 + 90, MAX_RADIUS * 0.95); // Constrain to workspace
                     for (let i = 0; i < 3; i++) {
                         const angle = (i / 3) * Math.PI * 2 + (rng() - 0.5) * 0.2;
+                        const x = Math.cos(angle) * wideRadius;
+                        const y = Math.sin(angle) * wideRadius;
                         anchors.push({
-                            x: Math.cos(angle) * wideRadius,
-                            y: Math.sin(angle) * wideRadius,
+                            x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, x)),
+                            y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, y)),
                             radius: ANCHOR_DIAMETER / 2
                         });
                     }
@@ -1260,16 +1399,15 @@
 
                 case 3: // Linear (nearly straight line) - CONSTRAINED
                     const lineAngle = rng() * Math.PI * 2;
-                    const spacing = rng() * 15 + 25; // 25-40mm spacing (was 30-50, reduced)
+                    const spacing = Math.min(rng() * 15 + 25, MAX_RADIUS * 0.4); // Adaptive spacing
                     for (let i = 0; i < 3; i++) {
                         const offset = (i - 1) * spacing;
                         const perpJitter = (rng() - 0.5) * 10;
                         let x = Math.cos(lineAngle) * offset + Math.cos(lineAngle + Math.PI/2) * perpJitter;
                         let y = Math.sin(lineAngle) * offset + Math.sin(lineAngle + Math.PI/2) * perpJitter;
                         // Clamp to workspace
-                        const MAX_POS = 71;
-                        x = Math.max(-MAX_POS, Math.min(MAX_POS, x));
-                        y = Math.max(-MAX_POS, Math.min(MAX_POS, y));
+                        x = Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, x));
+                        y = Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, y));
                         anchors.push({
                             x: x,
                             y: y,
@@ -1281,62 +1419,67 @@
 
                 case 4: // Asymmetric (one far, two close) - CONSTRAINED
                     const pairAngle = rng() * Math.PI * 2;
-                    const pairRadius = rng() * 15 + 35; // 35-50mm (was 40-55, reduced)
-                    const pairSeparation = 20; // Reduced from 25
+                    const pairRadius = Math.min(rng() * 15 + 35, MAX_RADIUS * 0.5);
+                    const pairSeparation = Math.min(20, MAX_RADIUS * 0.3);
+
+                    let pair1X = Math.cos(pairAngle) * pairRadius - Math.cos(pairAngle + Math.PI/2) * (pairSeparation/2);
+                    let pair1Y = Math.sin(pairAngle) * pairRadius - Math.sin(pairAngle + Math.PI/2) * (pairSeparation/2);
                     anchors.push({
-                        x: Math.cos(pairAngle) * pairRadius - Math.cos(pairAngle + Math.PI/2) * (pairSeparation/2),
-                        y: Math.sin(pairAngle) * pairRadius - Math.sin(pairAngle + Math.PI/2) * (pairSeparation/2),
+                        x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, pair1X)),
+                        y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, pair1Y)),
                         radius: ANCHOR_DIAMETER / 2
                     });
+
+                    let pair2X = Math.cos(pairAngle) * pairRadius + Math.cos(pairAngle + Math.PI/2) * (pairSeparation/2);
+                    let pair2Y = Math.sin(pairAngle) * pairRadius + Math.sin(pairAngle + Math.PI/2) * (pairSeparation/2);
                     anchors.push({
-                        x: Math.cos(pairAngle) * pairRadius + Math.cos(pairAngle + Math.PI/2) * (pairSeparation/2),
-                        y: Math.sin(pairAngle) * pairRadius + Math.sin(pairAngle + Math.PI/2) * (pairSeparation/2),
+                        x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, pair2X)),
+                        y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, pair2Y)),
                         radius: ANCHOR_DIAMETER / 2
                     });
+
                     const soloAngle = pairAngle + Math.PI;
-                    const soloRadius = rng() * 15 + 55; // 55-70mm (was 60-80, reduced to fit)
+                    const soloRadius = Math.min(rng() * 15 + 55, MAX_RADIUS * 0.8);
+                    let soloX = Math.cos(soloAngle) * soloRadius;
+                    let soloY = Math.sin(soloAngle) * soloRadius;
                     anchors.push({
-                        x: Math.cos(soloAngle) * soloRadius,
-                        y: Math.sin(soloAngle) * soloRadius,
+                        x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, soloX)),
+                        y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, soloY)),
                         radius: ANCHOR_DIAMETER / 2
                     });
                     console.log('⚡ Asymmetric');
                     break;
 
                 case 5: // Right Triangle (one 90° corner) - CONSTRAINED
-                    const MAX_RT_POS = 71;
-                    const cornerX = (rng() - 0.5) * 60; // ±30mm (was ±40, reduced)
-                    const cornerY = (rng() - 0.5) * 60; // ±30mm (was ±40, reduced)
-                    const leg1Length = rng() * 25 + 30; // 30-55mm (was 40-70, reduced)
-                    const leg2Length = rng() * 25 + 30; // 30-55mm (was 40-70, reduced)
+                    const cornerRange = Math.min(60, MAX_RADIUS * 0.6);
+                    const cornerX = (rng() - 0.5) * cornerRange;
+                    const cornerY = (rng() - 0.5) * cornerRange;
+                    const leg1Length = Math.min(rng() * 25 + 30, MAX_RADIUS * 0.6);
+                    const leg2Length = Math.min(rng() * 25 + 30, MAX_RADIUS * 0.6);
                     const rotation = rng() * Math.PI * 2;
 
                     // Corner anchor
                     anchors.push({
-                        x: cornerX,
-                        y: cornerY,
+                        x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, cornerX)),
+                        y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, cornerY)),
                         radius: ANCHOR_DIAMETER / 2
                     });
 
                     // Leg 1 anchor - clamp to workspace
                     let leg1X = cornerX + Math.cos(rotation) * leg1Length;
                     let leg1Y = cornerY + Math.sin(rotation) * leg1Length;
-                    leg1X = Math.max(-MAX_RT_POS, Math.min(MAX_RT_POS, leg1X));
-                    leg1Y = Math.max(-MAX_RT_POS, Math.min(MAX_RT_POS, leg1Y));
                     anchors.push({
-                        x: leg1X,
-                        y: leg1Y,
+                        x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, leg1X)),
+                        y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, leg1Y)),
                         radius: ANCHOR_DIAMETER / 2
                     });
 
                     // Leg 2 anchor - clamp to workspace
                     let leg2X = cornerX + Math.cos(rotation + Math.PI/2) * leg2Length;
                     let leg2Y = cornerY + Math.sin(rotation + Math.PI/2) * leg2Length;
-                    leg2X = Math.max(-MAX_RT_POS, Math.min(MAX_RT_POS, leg2X));
-                    leg2Y = Math.max(-MAX_RT_POS, Math.min(MAX_RT_POS, leg2Y));
                     anchors.push({
-                        x: leg2X,
-                        y: leg2Y,
+                        x: Math.max(-MAX_ANCHOR_X, Math.min(MAX_ANCHOR_X, leg2X)),
+                        y: Math.max(-MAX_ANCHOR_Y, Math.min(MAX_ANCHOR_Y, leg2Y)),
                         radius: ANCHOR_DIAMETER / 2
                     });
                     console.log('📐 Right Triangle');
@@ -1345,6 +1488,69 @@
 
             // Generate rings using current strategy
             generateWithStrategy();
+        }
+
+        // Import function
+        function loadJSONFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    loadComposition(data);
+                    console.log(`✓ Loaded composition from ${file.name}`);
+                } catch (err) {
+                    console.error('Failed to load JSON:', err);
+                    alert(`Could not load composition:\n${err.message}`);
+                }
+            };
+            reader.onerror = () => {
+                alert('Failed to read file');
+            };
+            reader.readAsText(file);
+            event.target.value = '';   // reset so the same file can be re-loaded
+        }
+
+        function loadComposition(data) {
+            if (!data || !data.layers || !data.layers[0] || !Array.isArray(data.layers[0].frames)) {
+                throw new Error('Invalid composition: expected layers[0].frames array');
+            }
+
+            // Restore seeds so re-export stays reproducible
+            if (data.metadata) {
+                if (typeof data.metadata.seed === 'number')     currentSeed = data.metadata.seed;
+                if (typeof data.metadata.lensSeed === 'number') lensSeed    = data.metadata.lensSeed;
+                if (typeof data.metadata.legSeed === 'number')  legSeed     = data.metadata.legSeed;
+            }
+
+            // Restore rings
+            rings = data.layers[0].frames.map(f => ({
+                x: f.position.x,
+                y: f.position.y,
+                radius: f.radius,
+                color: f.color,
+                legType: f.legType || 'none',
+                adjacentRingIndex: f.adjacentRingIndex !== undefined ? f.adjacentRingIndex : -1
+            }));
+
+            // Restore anchors
+            anchors = Array.isArray(data.anchors)
+                ? data.anchors.map(a => ({
+                    x: a.position.x,
+                    y: a.position.y,
+                    radius: a.radius
+                }))
+                : [];
+
+            // Restore bridges
+            bridges = Array.isArray(data.bridges) ? data.bridges.slice() : [];
+
+            if (typeof updateInfo === 'function') updateInfo();
+            if (typeof draw === 'function')        draw();
+
+            console.log(`Restored: ${rings.length} lenses, ${anchors.length} anchors, ${bridges.length} bridges, seed=${currentSeed}`);
         }
 
         // Export functions
@@ -1568,6 +1774,310 @@
             console.log(`Lens SVG exported: ${rings.length} lenses`);
         }
 
+        function exportSilhouetteSVG() {
+            if (rings.length === 0) {
+                console.log('No composition to export');
+                return;
+            }
+
+            // Calculate bounding box of entire composition
+            let minX = Infinity, maxX = -Infinity;
+            let minY = Infinity, maxY = -Infinity;
+
+            // Include all lenses
+            rings.forEach(ring => {
+                minX = Math.min(minX, ring.x - ring.radius);
+                maxX = Math.max(maxX, ring.x + ring.radius);
+                minY = Math.min(minY, ring.y - ring.radius);
+                maxY = Math.max(maxY, ring.y + ring.radius);
+            });
+
+            // Include anchors
+            anchors.forEach(anchor => {
+                minX = Math.min(minX, anchor.x - anchor.radius);
+                maxX = Math.max(maxX, anchor.x + anchor.radius);
+                minY = Math.min(minY, anchor.y - anchor.radius);
+                maxY = Math.max(maxY, anchor.y + anchor.radius);
+            });
+
+            // Include legs (extend to ground plane)
+            const groundPlane = BOUNDARY_HEIGHT / 2;
+            maxY = Math.max(maxY, groundPlane);
+
+            // Add padding
+            const padding = 10; // mm
+            const compositionWidth = maxX - minX;
+            const compositionHeight = maxY - minY;
+            const svgWidth = compositionWidth + padding * 2;
+            const svgHeight = compositionHeight + padding * 2;
+
+            // Offset to center composition in padded canvas
+            const offsetX = padding - minX;
+            const offsetY = padding - minY;
+
+            // Start SVG (no background - transparent)
+            let svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg width="${svgWidth.toFixed(2)}mm" height="${svgHeight.toFixed(2)}mm"
+     viewBox="0 0 ${svgWidth.toFixed(2)} ${svgHeight.toFixed(2)}"
+     xmlns="http://www.w3.org/2000/svg">
+
+  <!-- Black silhouette group -->
+  <g id="silhouette">
+
+`;
+
+            const legOffset = 0.6; // mm offset inward from edge for curved legs
+
+            // 1. Draw legs first (background layer)
+            rings.forEach((ring, ringIndex) => {
+                const legType = ring.legType;
+                if (legType === 'none') return;
+
+                // Handle curved leg types (U-shaped arcs)
+                if (legType === 'curved_lc' || legType === 'curved_cr' || legType === 'curved_lr') {
+                    const groundY = groundPlane + offsetY;
+                    const cx = ring.x + offsetX;
+                    const cy = ring.y + offsetY;
+
+                    if (legType === 'curved_lc') {
+                        // Left-center U-shaped leg
+                        const leftEdgeX = cx - (ring.radius - legOffset);
+                        const centerBottomX = cx;
+                        const centerBottomY = cy + (ring.radius - legOffset);
+                        const arcRadius = (centerBottomX - leftEdgeX) / 2;
+                        const arcCenterX = leftEdgeX + arcRadius;
+                        const arcCenterY = groundY - arcRadius;
+
+                        if (arcCenterY > cy + ring.radius) {
+                            // Left vertical rectangle
+                            svg += `    <rect x="${(leftEdgeX - LEG_THICKNESS/2).toFixed(3)}" y="${cy.toFixed(3)}" width="${LEG_THICKNESS.toFixed(3)}" height="${(arcCenterY - cy).toFixed(3)}" fill="black"/>\n`;
+                            // Center vertical rectangle
+                            svg += `    <rect x="${(centerBottomX - LEG_THICKNESS/2).toFixed(3)}" y="${centerBottomY.toFixed(3)}" width="${LEG_THICKNESS.toFixed(3)}" height="${(arcCenterY - centerBottomY).toFixed(3)}" fill="black"/>\n`;
+                            // U-shaped arc (stroked path)
+                            svg += `    <path d="M ${leftEdgeX.toFixed(3)} ${arcCenterY.toFixed(3)} A ${arcRadius.toFixed(3)} ${arcRadius.toFixed(3)} 0 0 0 ${centerBottomX.toFixed(3)} ${arcCenterY.toFixed(3)}" stroke="black" stroke-width="${LEG_THICKNESS}" fill="none" stroke-linecap="round"/>\n`;
+                        }
+                    } else if (legType === 'curved_cr') {
+                        // Center-right U-shaped leg
+                        const centerBottomX = cx;
+                        const centerBottomY = cy + (ring.radius - legOffset);
+                        const rightEdgeX = cx + (ring.radius - legOffset);
+                        const arcRadius = (rightEdgeX - centerBottomX) / 2;
+                        const arcCenterX = centerBottomX + arcRadius;
+                        const arcCenterY = groundY - arcRadius;
+
+                        if (arcCenterY > cy + ring.radius) {
+                            // Center vertical rectangle
+                            svg += `    <rect x="${(centerBottomX - LEG_THICKNESS/2).toFixed(3)}" y="${centerBottomY.toFixed(3)}" width="${LEG_THICKNESS.toFixed(3)}" height="${(arcCenterY - centerBottomY).toFixed(3)}" fill="black"/>\n`;
+                            // Right vertical rectangle
+                            svg += `    <rect x="${(rightEdgeX - LEG_THICKNESS/2).toFixed(3)}" y="${cy.toFixed(3)}" width="${LEG_THICKNESS.toFixed(3)}" height="${(arcCenterY - cy).toFixed(3)}" fill="black"/>\n`;
+                            // U-shaped arc (stroked path)
+                            svg += `    <path d="M ${centerBottomX.toFixed(3)} ${arcCenterY.toFixed(3)} A ${arcRadius.toFixed(3)} ${arcRadius.toFixed(3)} 0 0 0 ${rightEdgeX.toFixed(3)} ${arcCenterY.toFixed(3)}" stroke="black" stroke-width="${LEG_THICKNESS}" fill="none" stroke-linecap="round"/>\n`;
+                        }
+                    } else if (legType === 'curved_lr') {
+                        // Left-right wide U-shaped leg
+                        const leftEdgeX = cx - (ring.radius - legOffset);
+                        const rightEdgeX = cx + (ring.radius - legOffset);
+                        const arcRadius = (rightEdgeX - leftEdgeX) / 2;
+                        const arcCenterX = leftEdgeX + arcRadius;
+                        const arcCenterY = groundY - arcRadius;
+
+                        if (arcCenterY > cy + ring.radius) {
+                            // Left vertical rectangle
+                            svg += `    <rect x="${(leftEdgeX - LEG_THICKNESS/2).toFixed(3)}" y="${cy.toFixed(3)}" width="${LEG_THICKNESS.toFixed(3)}" height="${(arcCenterY - cy).toFixed(3)}" fill="black"/>\n`;
+                            // Right vertical rectangle
+                            svg += `    <rect x="${(rightEdgeX - LEG_THICKNESS/2).toFixed(3)}" y="${cy.toFixed(3)}" width="${LEG_THICKNESS.toFixed(3)}" height="${(arcCenterY - cy).toFixed(3)}" fill="black"/>\n`;
+                            // Wide U-shaped arc (stroked path)
+                            svg += `    <path d="M ${leftEdgeX.toFixed(3)} ${arcCenterY.toFixed(3)} A ${arcRadius.toFixed(3)} ${arcRadius.toFixed(3)} 0 0 0 ${rightEdgeX.toFixed(3)} ${arcCenterY.toFixed(3)}" stroke="black" stroke-width="${LEG_THICKNESS}" fill="none" stroke-linecap="round"/>\n`;
+                        }
+                    }
+                } else {
+                    // Straight legs (single, double, left_only, right_only, etc.)
+                    const attachmentPositions = ring.attachmentPositions || [0, 120, 240];
+                    const legCount = ring.legCount || attachmentPositions.length;
+
+                    for (let i = 0; i < legCount; i++) {
+                        const angle = attachmentPositions[i];
+                        const angleRad = (angle * Math.PI) / 180;
+
+                        // Start at lens edge (not beyond)
+                        const startX = ring.x + Math.cos(angleRad) * ring.radius;
+                        const startY = ring.y + Math.sin(angleRad) * ring.radius;
+                        const endY = groundPlane;
+
+                        // Calculate leg length
+                        const legLength = endY - startY;
+
+                        // Convert 1.2mm line into rectangle (centered on line)
+                        const halfWidth = LEG_THICKNESS / 2;
+                        const x = startX - halfWidth + offsetX;
+                        const y = startY + offsetY;
+                        const width = LEG_THICKNESS;
+                        const height = legLength;
+
+                        svg += `    <!-- Leg from lens ${ringIndex + 1} -->\n`;
+                        svg += `    <rect x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${width.toFixed(3)}" height="${height.toFixed(3)}" fill="black"/>\n`;
+                    }
+                }
+            });
+
+            // 2. Draw bridges (middle layer) - keep as stroked paths for proper union
+            bridges.forEach((bridge, idx) => {
+                const lens1 = rings[bridge.lens1Index];
+                const lens2 = rings[bridge.lens2Index];
+
+                const angle1 = (bridge.lens1Position * Math.PI) / 180;
+                const angle2 = (bridge.lens2Position * Math.PI) / 180;
+
+                const x1 = lens1.x + Math.cos(angle1) * lens1.radius;
+                const y1 = lens1.y + Math.sin(angle1) * lens1.radius;
+                const x2 = lens2.x + Math.cos(angle2) * lens2.radius;
+                const y2 = lens2.y + Math.sin(angle2) * lens2.radius;
+
+                // Calculate control point for curved bridge
+                const midX = (x1 + x2) / 2;
+                const midY = (y1 + y2) / 2;
+                const dx = x2 - x1;
+                const dy = y2 - y1;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const curvature = Math.min(dist * 0.2, 20);
+                const perpX = -dy / dist;
+                const perpY = dx / dist;
+                const controlX = midX + perpX * curvature;
+                const controlY = midY + perpY * curvature;
+
+                svg += `    <!-- Bridge ${idx + 1}: lens ${bridge.lens1Index + 1} to lens ${bridge.lens2Index + 1} -->\n`;
+                svg += `    <path d="M ${(x1 + offsetX).toFixed(3)} ${(y1 + offsetY).toFixed(3)} Q ${(controlX + offsetX).toFixed(3)} ${(controlY + offsetY).toFixed(3)} ${(x2 + offsetX).toFixed(3)} ${(y2 + offsetY).toFixed(3)}" stroke="black" stroke-width="${LEG_THICKNESS}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>\n`;
+            });
+
+            // 3. Draw lenses (foreground layer) - filled circles
+            rings.forEach((ring, idx) => {
+                const cx = ring.x + offsetX;
+                const cy = ring.y + offsetY;
+
+                svg += `    <!-- Lens ${idx + 1} -->\n`;
+                svg += `    <circle cx="${cx.toFixed(3)}" cy="${cy.toFixed(3)}" r="${ring.radius.toFixed(3)}" fill="black"/>\n`;
+            });
+
+            // 4. Draw anchors (solid circles, no holes)
+            anchors.forEach((anchor, idx) => {
+                const cx = anchor.x + offsetX;
+                const cy = anchor.y + offsetY;
+
+                svg += `    <!-- Anchor ${idx + 1} -->\n`;
+                svg += `    <circle cx="${cx.toFixed(3)}" cy="${cy.toFixed(3)}" r="${anchor.radius.toFixed(3)}" fill="black"/>\n`;
+            });
+
+            // Close SVG
+            svg += `  </g>
+</svg>`;
+
+            // Download SVG file
+            const blob = new Blob([svg], { type: 'image/svg+xml' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `silhouette-${currentSeed}.svg`;
+            link.click();
+            URL.revokeObjectURL(url);
+
+            console.log(`✂️ Silhouette SVG exported for laser cutting (${rings.length} lenses, ${bridges.length} bridges)`);
+        }
+
+        function exportSnapTubes() {
+            if (!rings || rings.length === 0) {
+                alert('No composition to export. Generate first.');
+                return;
+            }
+
+            const TUBE_WALL    = 0.8;    // mm wall thickness
+            const RIDGE_PROJ   = 0.5;    // mm ridge projection outward from tube OD
+            const RIDGE_H      = 1.5;    // mm ridge total height (z extent)
+            const CLEARANCE    = 0.3;    // mm total diametric clearance (tube slides freely through inner hole)
+            const MIN_H        = 3.175;  // mm minimum tube height (0.125")
+            const MAX_H        = 38.1;   // mm maximum tube height (1.5")
+            const RIDGE_MARGIN = 2.0;    // mm minimum distance from tube end to ridge center
+
+            // Independent RNG stream so tubes are reproducible but don't affect composition
+            const tubeRng = seededRandom(currentSeed + 999999);
+
+            const tubes = rings.map((ring, i) => {
+                const innerHoleR = ring.radius - 2.4;            // frame inner hole radius (mm)
+                const tubeOD     = (innerHoleR * 2) - CLEARANCE; // tube outer diameter
+                const height     = MIN_H + tubeRng() * (MAX_H - MIN_H);
+                const ridgeMin   = RIDGE_MARGIN;
+                const ridgeMax   = Math.max(ridgeMin + 1, height - RIDGE_MARGIN);
+                const ridge_z    = ridgeMin + tubeRng() * (ridgeMax - ridgeMin);
+                return { index: i + 1, color: ring.color, radius: ring.radius, tubeOD, height, ridge_z };
+            });
+
+            // Layout: sort by OD descending, arrange in rows of 5 on build plate
+            const sorted = [...tubes].sort((a, b) => b.tubeOD - a.tubeOD);
+            const GAP = 5;
+            const TUBES_PER_ROW = 5;
+            let x = 0, y = 0, rowMaxOD = 0;
+            sorted.forEach((t, i) => {
+                t.layoutX = x + t.tubeOD / 2;
+                t.layoutY = y + t.tubeOD / 2;
+                rowMaxOD = Math.max(rowMaxOD, t.tubeOD);
+                x += t.tubeOD + GAP;
+                if ((i + 1) % TUBES_PER_ROW === 0) {
+                    x = 0;
+                    y += rowMaxOD + GAP;
+                    rowMaxOD = 0;
+                }
+            });
+
+            let scad = `// Cycles - Snap Tubes Export
+// Generated: ${new Date().toISOString()}
+// Seed: ${currentSeed}  |  ${tubes.length} tubes
+//
+// Each tube fits its matching lens frame inner hole.
+// Insert from front — 45° ridge snaps through inner hole and catches on frame face.
+// Tube height and ridge position are randomised per seed.
+//
+// Wall: ${TUBE_WALL}mm  |  Ridge projection: ${RIDGE_PROJ}mm  |  Ridge height: ${RIDGE_H}mm
+// Height range: ${MIN_H}mm (0.125") – ${MAX_H}mm (1.5")
+
+$fn = 64;
+
+module snap_tube(od, wall, height, ridge_z, ridge_proj, ridge_h) {
+    id = od - 2 * wall;
+    union() {
+        // Hollow cylinder body
+        difference() {
+            cylinder(h=height, r=od/2);
+            translate([0, 0, -0.1])
+                cylinder(h=height+0.2, r=id/2);
+        }
+        // Snap ridge — symmetric 45° triangular cross-section
+        translate([0, 0, ridge_z - ridge_h/2])
+            rotate_extrude()
+                polygon([
+                    [od/2,              0       ],
+                    [od/2 + ridge_proj, ridge_h/2],
+                    [od/2,              ridge_h ]
+                ]);
+    }
+}
+
+`;
+            sorted.forEach(t => {
+                scad += `// Tube ${t.index} — lens r=${t.radius.toFixed(1)}mm  OD=${t.tubeOD.toFixed(2)}mm  h=${t.height.toFixed(1)}mm  ridge@${t.ridge_z.toFixed(1)}mm\n`;
+                scad += `translate([${t.layoutX.toFixed(1)}, ${t.layoutY.toFixed(1)}, 0])\n`;
+                scad += `    snap_tube(od=${t.tubeOD.toFixed(3)}, wall=${TUBE_WALL}, height=${t.height.toFixed(2)}, ridge_z=${t.ridge_z.toFixed(2)}, ridge_proj=${RIDGE_PROJ}, ridge_h=${RIDGE_H});\n\n`;
+            });
+
+            const blob = new Blob([scad], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `snap_tubes_seed${currentSeed}.scad`;
+            link.click();
+            URL.revokeObjectURL(url);
+
+            console.log(`Snap tubes exported: ${tubes.length} tubes, seed ${currentSeed}`);
+        }
+
         function exportAllFiles() {
             if (rings.length === 0) {
                 console.log('No composition to export');
@@ -1584,6 +2094,9 @@
 
             // Export SVG
             exportLensSVG();
+
+            // Export silhouette SVG (for laser cutting)
+            exportSilhouetteSVG();
 
             // Export SCAD
             exportSCAD();
@@ -1771,7 +2284,7 @@ module legs() {
 
                 switch (legType) {
                     case 'single':
-                        const singleLegHeight = 125 - (y - r) + 0.1;
+                        const singleLegHeight = getGroundPlane() - (y - r) + 0.1;
                         if (singleLegHeight > 0) {
                             const legStartY = y - r;
                             scad += `    translate([${(x - 0.6).toFixed(3)}, ${legStartY.toFixed(3)}, 0])\n`;
@@ -1782,7 +2295,7 @@ module legs() {
                     case 'double':
                         const leftX = x - (r - legOffset);
                         const rightX = x + (r - legOffset);
-                        const doubleLegHeight = 125 - y + 0.1;
+                        const doubleLegHeight = getGroundPlane() - y + 0.1;
                         if (doubleLegHeight > 0) {
                             scad += `    translate([${(leftX - 0.6).toFixed(3)}, ${y.toFixed(3)}, 0])\n`;
                             scad += `        cube([leg_width, ${doubleLegHeight.toFixed(3)}, frame_height]);\n`;
@@ -1793,7 +2306,7 @@ module legs() {
 
                     case 'left_only':
                         const leftOnlyX = x - (r - legOffset);
-                        const leftOnlyHeight = 125 - y + 0.1;
+                        const leftOnlyHeight = getGroundPlane() - y + 0.1;
                         if (leftOnlyHeight > 0) {
                             scad += `    translate([${(leftOnlyX - 0.6).toFixed(3)}, ${y.toFixed(3)}, 0])\n`;
                             scad += `        cube([leg_width, ${leftOnlyHeight.toFixed(3)}, frame_height]);\n\n`;
@@ -1802,7 +2315,7 @@ module legs() {
 
                     case 'right_only':
                         const rightOnlyX = x + (r - legOffset);
-                        const rightOnlyHeight = 125 - y + 0.1;
+                        const rightOnlyHeight = getGroundPlane() - y + 0.1;
                         if (rightOnlyHeight > 0) {
                             scad += `    translate([${(rightOnlyX - 0.6).toFixed(3)}, ${y.toFixed(3)}, 0])\n`;
                             scad += `        cube([leg_width, ${rightOnlyHeight.toFixed(3)}, frame_height]);\n\n`;
@@ -1817,7 +2330,7 @@ module legs() {
 
                         const arcRadius_lc = (centerBottomX_lc - leftEdgeX_lc) / 2;
                         const arcCenterX_lc = leftEdgeX_lc + arcRadius_lc;
-                        const arcCenterY_lc = 125 - arcRadius_lc;
+                        const arcCenterY_lc = getGroundPlane() - arcRadius_lc;
 
                         if (arcCenterY_lc > y + r) {
                             const leftLegHeight_lc = arcCenterY_lc - leftEdgeY_lc + 0.1;
@@ -1847,7 +2360,7 @@ module legs() {
 
                         const arcRadius_cr = (rightEdgeX_cr - centerBottomX_cr) / 2;
                         const arcCenterX_cr = centerBottomX_cr + arcRadius_cr;
-                        const arcCenterY_cr = 125 - arcRadius_cr;
+                        const arcCenterY_cr = getGroundPlane() - arcRadius_cr;
 
                         if (arcCenterY_cr > y + r) {
                             const centerLegHeight_cr = arcCenterY_cr - centerBottomY_cr + 0.1;
@@ -1877,7 +2390,7 @@ module legs() {
 
                         const arcRadius_lr = (rightEdgeX_lr - leftEdgeX_lr) / 2;
                         const arcCenterX_lr = x;
-                        const arcCenterY_lr = 125 - arcRadius_lr;
+                        const arcCenterY_lr = getGroundPlane() - arcRadius_lr;
 
                         if (arcCenterY_lr > y + r) {
                             const leftLegHeight_lr = arcCenterY_lr - leftEdgeY_lr + 0.1;
@@ -1914,7 +2427,7 @@ module legs() {
                             const leg2X = tangentX + legSpacing / 2;
 
                             const bridgeArcRadius = legSpacing / 2;
-                            const bridgeArcCenterY = 125 - bridgeArcRadius; // WALL VERSION: 125mm ground plane
+                            const bridgeArcCenterY = getGroundPlane() - bridgeArcRadius; // WALL VERSION: 125mm ground plane
 
                             const ring1Bottom = y + r;
                             const ring2Bottom = adjacent.position.y + adjacent.radius;
@@ -1938,7 +2451,7 @@ module legs() {
                                 scad += `        square([leg_width, frame_height], center=false);\n\n`;
                             }
                         } else {
-                            const fallbackLegHeight = 125 - (y - r) + 0.1;
+                            const fallbackLegHeight = getGroundPlane() - (y - r) + 0.1;
                             if (fallbackLegHeight > 0) {
                                 const legStartY = y - r;
                             // No adjacent ring found - skip leg generation
@@ -1956,7 +2469,7 @@ module legs() {
                             if (legType.type === 'floating_single') {
                                 // Single leg that stops mid-air
                                 const floatHeight = legType.floatHeight;
-                                const floatStopY = 125 - floatHeight;
+                                const floatStopY = getGroundPlane() - floatHeight;
                                 const legStartY = y - r;
                                 const floatLegHeight = floatStopY - legStartY;
 
@@ -1968,7 +2481,7 @@ module legs() {
                             } else if (legType.type === 'floating_double') {
                                 // Two legs that stop mid-air (symmetric - legacy)
                                 const floatHeight = legType.floatHeight;
-                                const floatStopY = 125 - floatHeight;
+                                const floatStopY = getGroundPlane() - floatHeight;
                                 const floatLegHeight = floatStopY - y;
 
                                 if (floatLegHeight > 0 && floatStopY > y + r) {
@@ -1985,8 +2498,8 @@ module legs() {
                                 // ASYMMETRIC: Each leg stops at DIFFERENT height!
                                 const floatHeight1 = legType.floatHeight1;
                                 const floatHeight2 = legType.floatHeight2;
-                                const floatStopY1 = 125 - floatHeight1;
-                                const floatStopY2 = 125 - floatHeight2;
+                                const floatStopY1 = getGroundPlane() - floatHeight1;
+                                const floatStopY2 = getGroundPlane() - floatHeight2;
                                 const floatLegHeight1 = floatStopY1 - y;
                                 const floatLegHeight2 = floatStopY2 - y;
                                 const leftFloatX = x - (r - legOffset);
@@ -2008,7 +2521,7 @@ module legs() {
                                 const centerBottomY = y + (r - legOffset);
                                 const arcRadius = (x - leftEdgeX) / 2;
                                 const arcCenterX = leftEdgeX + arcRadius;
-                                const arcCenterY = 125 - arcDepth;
+                                const arcCenterY = getGroundPlane() - arcDepth;
 
                                 if (arcCenterY > y + r) {
                                     const leftLegHeight = arcCenterY - y + 0.1;
@@ -2032,7 +2545,7 @@ module legs() {
                                 const rightEdgeX = x + (r - legOffset);
                                 const arcRadius = (rightEdgeX - x) / 2;
                                 const arcCenterX = x + arcRadius;
-                                const arcCenterY = 125 - arcDepth;
+                                const arcCenterY = getGroundPlane() - arcDepth;
 
                                 if (arcCenterY > y + r) {
                                     const centerLegHeight = arcCenterY - centerBottomY + 0.1;
@@ -2056,7 +2569,7 @@ module legs() {
                                 const rightEdgeX = x + (r - legOffset);
                                 const arcRadius = (rightEdgeX - leftEdgeX) / 2;
                                 const arcCenterX = x;
-                                const arcCenterY = 125 - arcDepth;
+                                const arcCenterY = getGroundPlane() - arcDepth;
 
                                 if (arcCenterY > y + r) {
                                     const legHeight = arcCenterY - y + 0.1;
@@ -2107,7 +2620,7 @@ module bridges() {
 
                     const arcRadius = Math.abs(x2 - x1) / 2;
                     const arcCenterX = (x1 + x2) / 2;
-                    const arcCenterY = 125 - arcRadius; // WALL VERSION: 125mm ground plane
+                    const arcCenterY = getGroundPlane() - arcRadius; // WALL VERSION: 125mm ground plane
 
                     const lens1Bottom = lens1.position.y + lens1.radius;
                     const lens2Bottom = lens2.position.y + lens2.radius;
@@ -2454,17 +2967,17 @@ read -p "Press Enter to close..."
                 const r = rng();
                 let radius;
                 if (r < 0.15) {
-                    // 15% small lenses (10-25mm)
-                    radius = rng() * 15 + 10;
+                    // 15% small lenses (10-25mm) × lens scale
+                    radius = (rng() * 15 + 10) * lensScale;
                 } else if (r < 0.70) {
-                    // 55% medium lenses (25-50mm)
-                    radius = rng() * 25 + 25;
+                    // 55% medium lenses (25-50mm) × lens scale
+                    radius = (rng() * 25 + 25) * lensScale;
                 } else if (r < 0.90) {
-                    // 20% large lenses (50-75mm)
-                    radius = rng() * 25 + 50;
+                    // 20% large lenses (50-75mm) × lens scale
+                    radius = (rng() * 25 + 50) * lensScale;
                 } else {
-                    // 10% extra large lenses (75-100mm)
-                    radius = rng() * 25 + 75;
+                    // 10% extra large lenses (75-100mm) × lens scale
+                    radius = (rng() * 25 + 75) * lensScale;
                 }
 
                 // Pick second tangent target (another ring or anchor)
@@ -2516,7 +3029,7 @@ read -p "Press Enter to close..."
                 attempts++;
 
                 const anchor = anchors[Math.floor(rng() * anchors.length)];
-                const radius = rng() * 40 + 50; // 50-90mm only - HUGE
+                const radius = (rng() * 40 + 50) * lensScale; // 50-90mm only - HUGE
 
                 const targets = [...rings, ...anchors.filter(a => a !== anchor)];
 
@@ -2558,7 +3071,7 @@ read -p "Press Enter to close..."
             for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                 attempts++;
 
-                const radius = rng() * 15 + 10; // 10-25mm - small but packable
+                const radius = (rng() * 15 + 10) * lensScale; // 10-25mm - small but packable
 
                 // Use existing lenses AND anchors as tangent targets
                 const targets = [...rings, ...anchors];
@@ -2608,7 +3121,7 @@ read -p "Press Enter to close..."
                 attempts++;
 
                 const anchor = anchors[Math.floor(rng() * anchors.length)];
-                const radius = rng() * 15 + 10; // 10-25mm - same as OG
+                const radius = (rng() * 15 + 10) * lensScale; // 10-25mm - same as OG
 
                 const targets = [...rings, ...anchors.filter(a => a !== anchor)];
 
@@ -2647,8 +3160,8 @@ read -p "Press Enter to close..."
             const maxAttempts = 100;
             let placed = false;
 
-            // Try radii from large to small: 100mm down to 30mm
-            for (let testRadius = 100; testRadius >= 30 && !placed; testRadius -= 5) {
+            // Try radii from large to small: 100mm down to 30mm (scaled)
+            for (let testRadius = 100 * lensScale; testRadius >= 30 * lensScale && !placed; testRadius -= 5 * lensScale) {
                 for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                     attempts++;
 
@@ -2691,7 +3204,7 @@ read -p "Press Enter to close..."
 
             // Pick distinct sizes
             for (let i = 0; i < numSizes; i++) {
-                sizes.push(rng() * 50 + 20); // 20-70mm range
+                sizes.push((rng() * 50 + 20) * lensScale); // 20-70mm range
             }
 
             console.log('👯 Twin sizes:', sizes.map(s => s.toFixed(1)));
@@ -2760,7 +3273,7 @@ read -p "Press Enter to close..."
             // Halo strategy - one giant lens as focal point + swarm of tiny lenses
 
             // Step 1: Place ONE giant lens (70-95mm)
-            const giantRadius = rng() * 25 + 70; // 70-95mm - MASSIVE
+            const giantRadius = (rng() * 25 + 70) * lensScale; // 70-95mm - MASSIVE
             const maxAttempts = 200;
             let giantPlaced = false;
 
@@ -2797,8 +3310,8 @@ read -p "Press Enter to close..."
 
             if (!giantPlaced) {
                 console.log('⚠️ Halo: Could not place giant lens, trying smaller...');
-                // Fallback: try a smaller giant
-                for (let testRadius = 65; testRadius >= 40 && !giantPlaced; testRadius -= 5) {
+                // Fallback: try a smaller giant (scaled)
+                for (let testRadius = 65 * lensScale; testRadius >= 40 * lensScale && !giantPlaced; testRadius -= 5 * lensScale) {
                     for (let attempt = 0; attempt < 50 && !giantPlaced; attempt++) {
                         const anchor = anchors[Math.floor(rng() * anchors.length)];
                         const angle = rng() * Math.PI * 2;
@@ -2836,6 +3349,276 @@ read -p "Press Enter to close..."
             console.log(`✨ Halo complete: ${rings.length} lenses (1 giant @ ${rings[0]?.radius.toFixed(1)}mm + ${rings.length - 1} tiny)`);
         }
 
+        function generateVogelSpiral(targetCount) {
+            // Vogel's Sunflower Spiral - golden angle phyllotaxis pattern
+            // This creates the same optimal packing seen in sunflower seed heads and pinecones
+
+            const goldenAngle = Math.PI * (3 - Math.sqrt(5)); // ~137.508° - the golden angle
+            const workspaceRadius = Math.min(BOUNDARY_WIDTH, BOUNDARY_HEIGHT) / 2;
+            const maxRadius = workspaceRadius * 0.85; // Use 85% of workspace for safety
+
+            // Spacing constant - controls how tightly packed the spiral is
+            // Lower = tighter packing, Higher = more spread out
+            const spacingFactor = maxRadius / Math.sqrt(targetCount);
+
+            console.log(`🌻 Vogel Spiral: Generating ${targetCount} lenses with spacing factor ${spacingFactor.toFixed(2)}mm`);
+
+            for (let i = 0; i < targetCount; i++) {
+                // Calculate position using Vogel's formula
+                const theta = i * goldenAngle;
+                const radius = spacingFactor * Math.sqrt(i); // Square root for even density
+
+                const x = Math.cos(theta) * radius;
+                const y = Math.sin(theta) * radius;
+
+                // Lens size varies based on distance from center
+                // Center lenses = larger, outer lenses = smaller (natural perspective)
+                const distanceFromCenter = Math.sqrt(x * x + y * y);
+                const normalizedDistance = distanceFromCenter / maxRadius; // 0 to 1
+
+                // Size range: 35mm at center → 15mm at edge (scaled by lensScale)
+                const minLensRadius = 15 * lensScale;
+                const maxLensRadius = 35 * lensScale;
+                const lensRadius = maxLensRadius - (normalizedDistance * (maxLensRadius - minLensRadius));
+
+                // Add slight random variation (±2mm scaled) for organic feel
+                const variation = (rng() - 0.5) * 4 * lensScale;
+                const finalRadius = Math.max(minLensRadius, Math.min(maxLensRadius, lensRadius + variation));
+
+                // Validate position (with buffer for lens size)
+                if (isValid({x, y, radius: finalRadius})) {
+                    const color = LENS_COLORS[i % LENS_COLORS.length];
+                    const legType = assignLegType(rng, x, y, finalRadius);
+                    rings.push({
+                        x,
+                        y,
+                        radius: finalRadius,
+                        color,
+                        legType
+                    });
+                } else {
+                    // If invalid, try to place at reduced radius (move closer to center)
+                    const reducedRadius = radius * 0.7;
+                    const reducedX = Math.cos(theta) * reducedRadius;
+                    const reducedY = Math.sin(theta) * reducedRadius;
+
+                    if (isValid({x: reducedX, y: reducedY, radius: finalRadius})) {
+                        const color = LENS_COLORS[i % LENS_COLORS.length];
+                        const legType = assignLegType(rng, reducedX, reducedY, finalRadius);
+                        rings.push({
+                            x: reducedX,
+                            y: reducedY,
+                            radius: finalRadius,
+                            color,
+                            legType
+                        });
+                    }
+                    // If still invalid, skip this position
+                }
+            }
+
+            console.log(`🌻 Vogel Spiral complete: ${rings.length}/${targetCount} lenses placed`);
+        }
+
+        function generateForcePhysics(targetCount) {
+            // Force-directed physics simulation
+            // Start with random positions, then simulate repulsion until equilibrium
+            console.log(`⚛️ Force Physics: Initializing ${targetCount} lenses with random positions`);
+
+            const workspaceRadius = Math.min(BOUNDARY_WIDTH, BOUNDARY_HEIGHT) / 2;
+            const maxRadius = workspaceRadius * 0.85; // Use 85% of workspace
+
+            // Phase 1: Initialize lenses with random positions and sizes
+            const particles = [];
+            for (let i = 0; i < targetCount; i++) {
+                // Random position within workspace
+                const angle = rng() * Math.PI * 2;
+                const dist = rng() * maxRadius * 0.6; // Start clustered (within 60% radius)
+                const x = Math.cos(angle) * dist;
+                const y = Math.sin(angle) * dist;
+
+                // Random lens size (15-40mm scaled)
+                const radius = (rng() * 25 + 15) * lensScale; // 15-40mm range
+
+                particles.push({
+                    x, y, radius,
+                    vx: 0, // Velocity X
+                    vy: 0  // Velocity Y
+                });
+            }
+
+            // Phase 2: Simulate physics (repulsion + boundary forces)
+            const iterations = 150; // Number of simulation steps
+            const damping = 0.85; // Velocity damping (0-1, higher = less friction)
+            const repulsionStrength = 0.8; // How strongly lenses repel each other
+            const boundaryStrength = 0.3; // How strongly workspace boundary pushes back
+
+            for (let iter = 0; iter < iterations; iter++) {
+                // Reset forces
+                for (const p of particles) {
+                    p.fx = 0;
+                    p.fy = 0;
+                }
+
+                // Calculate repulsion forces between all pairs
+                for (let i = 0; i < particles.length; i++) {
+                    for (let j = i + 1; j < particles.length; j++) {
+                        const p1 = particles[i];
+                        const p2 = particles[j];
+
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+
+                        // Minimum distance = sum of radii + 5mm buffer
+                        const minDist = p1.radius + p2.radius + 5;
+
+                        if (dist < minDist && dist > 0.1) {
+                            // Repulsion force (inverse square law)
+                            const force = repulsionStrength * (minDist - dist) / dist;
+                            const fx = (dx / dist) * force;
+                            const fy = (dy / dist) * force;
+
+                            p1.fx -= fx;
+                            p1.fy -= fy;
+                            p2.fx += fx;
+                            p2.fy += fy;
+                        }
+                    }
+                }
+
+                // Boundary repulsion (keep lenses inside workspace)
+                for (const p of particles) {
+                    const distFromCenter = Math.sqrt(p.x * p.x + p.y * p.y);
+                    const maxDist = maxRadius - p.radius;
+
+                    if (distFromCenter > maxDist) {
+                        // Push back toward center
+                        const force = boundaryStrength * (distFromCenter - maxDist);
+                        p.fx -= (p.x / distFromCenter) * force;
+                        p.fy -= (p.y / distFromCenter) * force;
+                    }
+                }
+
+                // Apply forces to velocities and update positions
+                for (const p of particles) {
+                    p.vx = (p.vx + p.fx) * damping;
+                    p.vy = (p.vy + p.fy) * damping;
+                    p.x += p.vx;
+                    p.y += p.vy;
+                }
+            }
+
+            // Phase 3: Convert particles to lenses (only valid positions)
+            let placed = 0;
+            for (const p of particles) {
+                if (isValid({x: p.x, y: p.y, radius: p.radius})) {
+                    const color = LENS_COLORS[placed % LENS_COLORS.length];
+                    const legType = assignLegType(rng, p.x, p.y, p.radius);
+                    rings.push({
+                        x: p.x,
+                        y: p.y,
+                        radius: p.radius,
+                        color,
+                        legType
+                    });
+                    placed++;
+                }
+            }
+
+            console.log(`⚛️ Force Physics complete: ${placed}/${targetCount} lenses placed (${iterations} iterations)`);
+        }
+
+        function generateTriangulatedCore(targetCount) {
+            // Triangulated Core - lenses only inside anchor triangle
+            console.log(`🔺 Triangulated Core: Generating ${targetCount} lenses inside anchor triangle`);
+
+            // Use standard tangent circle packing, but isValid() enforces triangle constraint
+            for (let i = 0; i < targetCount; i++) {
+                step();
+            }
+
+            console.log(`🔺 Triangulated Core complete: ${rings.length} lenses placed`);
+        }
+
+        function generateVoidTriangle(targetCount) {
+            // Void Triangle - lenses only outside anchor triangle
+            console.log(`🔻 Void Triangle: Generating ${targetCount} lenses outside anchor triangle`);
+
+            // Use standard tangent circle packing, but isValid() enforces triangle constraint
+            for (let i = 0; i < targetCount; i++) {
+                step();
+            }
+
+            console.log(`🔻 Void Triangle complete: ${rings.length} lenses placed`);
+        }
+
+        function generateWaveFlow(targetCount) {
+            // Wave Flow - anchor-aware tangent packing with wave-modulated radius preference
+            console.log(`🌊 Wave Flow: Generating ${targetCount} lenses with wave-modulated sizes`);
+
+            // Wave parameters for radius modulation
+            const frequency = 2.5; // Wave cycles during generation
+            const minRadius = 15 * lensScale;
+            const maxRadius = 40 * lensScale;
+
+            // Use standard tangent packing with wave-based radius
+            for (let i = 0; i < targetCount; i++) {
+                const maxAttempts = 200;
+                let placed = false;
+
+                // Calculate wave-based preferred radius for this lens
+                const t = i / targetCount; // 0 to 1 (progress through generation)
+                const waveValue = Math.sin(frequency * Math.PI * 2 * t); // -1 to 1
+                const normalizedWave = (waveValue + 1) / 2; // 0 to 1
+                const preferredRadius = minRadius + (maxRadius - minRadius) * normalizedWave;
+
+                for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
+                    attempts++;
+
+                    // Pick random anchor
+                    const anchor = anchors[Math.floor(rng() * anchors.length)];
+
+                    // Use wave-preferred radius with slight variation
+                    const radiusVariation = (rng() - 0.5) * 10 * lensScale; // ±5mm
+                    const radius = Math.max(minRadius, Math.min(maxRadius, preferredRadius + radiusVariation));
+
+                    // Find tangent circle to existing lenses/anchors
+                    const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+
+                    if (targets.length === 0) {
+                        // First lens: place near anchor
+                        const angle = rng() * Math.PI * 2;
+                        const dist = anchor.radius + radius;
+                        const x = anchor.x + Math.cos(angle) * dist;
+                        const y = anchor.y + Math.sin(angle) * dist;
+
+                        if (isValid({x, y, radius})) {
+                            const color = LENS_COLORS[rings.length % LENS_COLORS.length];
+                            const legType = assignLegType(rng, x, y, radius);
+                            rings.push({x, y, radius, color, legType});
+                            placed = true;
+                        }
+                    } else {
+                        // Find tangent circle
+                        const target = targets[Math.floor(rng() * targets.length)];
+                        const solution = solveTangentCircle(anchor, target, radius);
+
+                        if (solution && isValid(solution)) {
+                            const color = LENS_COLORS[rings.length % LENS_COLORS.length];
+                            const legType = assignLegType(rng, solution.x, solution.y, solution.radius);
+                            solution.color = color;
+                            solution.legType = legType;
+                            rings.push(solution);
+                            placed = true;
+                        }
+                    }
+                }
+            }
+
+            console.log(`🌊 Wave Flow complete: ${rings.length}/${targetCount} lenses (wave-modulated sizes)`);
+        }
+
         function stepTinySwarm() {
             // Ultra-tiny lenses for Halo swarm effect (8-18mm)
             const maxAttempts = 500;
@@ -2845,7 +3628,7 @@ read -p "Press Enter to close..."
                 attempts++;
 
                 const anchor = anchors[Math.floor(rng() * anchors.length)];
-                const radius = rng() * 10 + 8; // 8-18mm - EXTRA TINY for swarm
+                const radius = (rng() * 10 + 8) * lensScale; // 8-18mm - EXTRA TINY for swarm
 
                 const targets = [...rings, ...anchors.filter(a => a !== anchor)];
 
@@ -2971,10 +3754,33 @@ read -p "Press Enter to close..."
             };
         }
 
+        function isPointInTriangle(px, py, ax, ay, bx, by, cx, cy) {
+            // Barycentric coordinate test for point-in-triangle
+            // Returns true if point (px, py) is inside triangle formed by anchors a, b, c
+            const v0x = cx - ax;
+            const v0y = cy - ay;
+            const v1x = bx - ax;
+            const v1y = by - ay;
+            const v2x = px - ax;
+            const v2y = py - ay;
+
+            const dot00 = v0x * v0x + v0y * v0y;
+            const dot01 = v0x * v1x + v0y * v1y;
+            const dot02 = v0x * v2x + v0y * v2y;
+            const dot11 = v1x * v1x + v1y * v1y;
+            const dot12 = v1x * v2x + v1y * v2y;
+
+            const invDenom = 1 / (dot00 * dot11 - dot01 * dot01);
+            const u = (dot11 * dot02 - dot01 * dot12) * invDenom;
+            const v = (dot00 * dot12 - dot01 * dot02) * invDenom;
+
+            return (u >= 0) && (v >= 0) && (u + v <= 1);
+        }
+
         function isValid(circle, excludeSelf = false) {
-            // Check bounds
-            if (Math.abs(circle.x) + circle.radius > BOUNDARY / 2) return false;
-            if (Math.abs(circle.y) + circle.radius > BOUNDARY / 2) return false;
+            // Check bounds (using workspace-specific dimensions)
+            if (Math.abs(circle.x) + circle.radius > BOUNDARY_WIDTH / 2) return false;
+            if (Math.abs(circle.y) + circle.radius > BOUNDARY_HEIGHT / 2) return false;
 
             // Strategy-specific constraints
             const strategy = STRATEGIES[currentStrategy];
@@ -2988,6 +3794,25 @@ read -p "Press Enter to close..."
                 // Ring Formation: no lenses within 50mm of center (scaled for wall)
                 const distFromCenter = Math.sqrt(circle.x * circle.x + circle.y * circle.y);
                 if (distFromCenter < 50) return false;
+            }
+
+            // Triangle constraints (radiusMode determines inside/outside)
+            if (strategy.radiusMode === 'inside_triangle' || strategy.radiusMode === 'outside_triangle') {
+                if (anchors.length >= 3) {
+                    const isInside = isPointInTriangle(
+                        circle.x, circle.y,
+                        anchors[0].x, anchors[0].y,
+                        anchors[1].x, anchors[1].y,
+                        anchors[2].x, anchors[2].y
+                    );
+
+                    if (strategy.radiusMode === 'inside_triangle' && !isInside) {
+                        return false; // Triangulated Core: must be inside
+                    }
+                    if (strategy.radiusMode === 'outside_triangle' && isInside) {
+                        return false; // Void Triangle: must be outside
+                    }
+                }
             }
 
             // Check no overlap with existing rings
@@ -3018,20 +3843,53 @@ read -p "Press Enter to close..."
             return true;
         }
 
+        function changeWorkspace() {
+            const select = document.getElementById('workspaceSelect');
+            currentWorkspace = select.value;
+
+            // Update boundary dimensions
+            BOUNDARY_WIDTH = WORKSPACES[currentWorkspace].width;
+            BOUNDARY_HEIGHT = WORKSPACES[currentWorkspace].height;
+
+            console.log(`📐 Workspace changed to: ${WORKSPACES[currentWorkspace].name} (${BOUNDARY_WIDTH}×${BOUNDARY_HEIGHT}mm)`);
+
+            // Regenerate with new boundaries
+            generateNew();
+        }
+
+        function updateLensScale(value) {
+            lensScale = value / 100; // Convert percentage to decimal (100% = 1.0)
+            console.log(`🔍 Lens scale updated to ${value}% (${lensScale.toFixed(3)}×)`);
+
+            // Regenerate composition with new lens scale
+            generateNew();
+        }
+
+        function resetLensScale() {
+            lensScale = 1.0;
+            document.getElementById('lensScaleSlider').value = 100;
+            document.getElementById('lensScaleValue').textContent = '100%';
+            console.log('🔍 Lens scale reset to 100%');
+
+            // Regenerate composition
+            generateNew();
+        }
+
         function draw() {
             // Clear with white
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // Draw 152mm × 152mm workspace boundary (10% gray)
-            const workspaceSize = BOUNDARY * SCALE; // 152mm × 3.5 = 532px
-            const workspaceX = CENTER_X - (workspaceSize / 2);
-            const workspaceY = CENTER_Y - (workspaceSize / 2);
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.10)'; // 10% gray
-            ctx.fillRect(workspaceX, workspaceY, workspaceSize, workspaceSize);
+            // Draw workspace boundary (5% gray) - respects current workspace dimensions
+            const workspaceWidth = BOUNDARY_WIDTH * SCALE;
+            const workspaceHeight = BOUNDARY_HEIGHT * SCALE;
+            const workspaceX = CENTER_X - (workspaceWidth / 2);
+            const workspaceY = CENTER_Y - (workspaceHeight / 2);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.05)'; // 5% gray
+            ctx.fillRect(workspaceX, workspaceY, workspaceWidth, workspaceHeight);
 
             // Draw ground plane guide (soft gray, not exported)
-            const groundY = CENTER_Y + (BOUNDARY / 2) * SCALE;
+            const groundY = CENTER_Y + (BOUNDARY_HEIGHT / 2) * SCALE;
             ctx.strokeStyle = '#cccccc';
             ctx.lineWidth = 1;
             ctx.setLineDash([5, 5]);
@@ -3045,34 +3903,29 @@ read -p "Press Enter to close..."
             ctx.fillStyle = '#999999';
             ctx.font = '12px Courier New';
             ctx.textAlign = 'left';
-            ctx.fillText('GROUND PLANE (Y=+125mm)', 10, groundY - 5);
+            ctx.fillText(`GROUND PLANE (Y=+${BOUNDARY_HEIGHT/2}mm)`, 10, groundY - 5);
 
-            // Draw center axes (soft gray, not exported)
-            ctx.strokeStyle = '#dddddd';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([3, 3]);
+            // Draw anchor triangle visualization (for triangle constraint strategies)
+            const strategy = STRATEGIES[currentStrategy];
+            if ((strategy.radiusMode === 'inside_triangle' || strategy.radiusMode === 'outside_triangle') && anchors.length >= 3) {
+                ctx.strokeStyle = strategy.radiusMode === 'inside_triangle' ? '#ff6b6b' : '#4dabf7';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([10, 5]);
+                ctx.beginPath();
+                ctx.moveTo(CENTER_X + anchors[0].x * SCALE, CENTER_Y + anchors[0].y * SCALE);
+                ctx.lineTo(CENTER_X + anchors[1].x * SCALE, CENTER_Y + anchors[1].y * SCALE);
+                ctx.lineTo(CENTER_X + anchors[2].x * SCALE, CENTER_Y + anchors[2].y * SCALE);
+                ctx.closePath();
+                ctx.stroke();
+                ctx.setLineDash([]); // Reset dash
 
-            // Vertical axis (Y-axis)
-            ctx.beginPath();
-            ctx.moveTo(CENTER_X, 0);
-            ctx.lineTo(CENTER_X, canvas.height);
-            ctx.stroke();
-
-            // Horizontal axis (X-axis)
-            ctx.beginPath();
-            ctx.moveTo(0, CENTER_Y);
-            ctx.lineTo(canvas.width, CENTER_Y);
-            ctx.stroke();
-
-            ctx.setLineDash([]); // Reset dash
-
-            // Draw axis labels
-            ctx.fillStyle = '#aaaaaa';
-            ctx.font = '11px Courier New';
-            ctx.textAlign = 'center';
-            ctx.fillText('X=0', CENTER_X, CENTER_Y - 5);
-            ctx.textAlign = 'left';
-            ctx.fillText('Y=0', CENTER_X + 5, CENTER_Y + 12);
+                // Triangle constraint label
+                ctx.fillStyle = strategy.radiusMode === 'inside_triangle' ? '#ff6b6b' : '#4dabf7';
+                ctx.font = '11px Courier New';
+                ctx.textAlign = 'right';
+                const label = strategy.radiusMode === 'inside_triangle' ? '🔺 LENSES INSIDE TRIANGLE' : '🔻 LENSES OUTSIDE TRIANGLE';
+                ctx.fillText(label, canvas.width - 10, 25);
+            }
 
             // Draw legs (if enabled)
             const showLegs = document.getElementById('showLegs').checked;
@@ -3085,7 +3938,7 @@ read -p "Press Enter to close..."
                     const cy = CENTER_Y + ring.y * SCALE;
                     const r = ring.radius * SCALE;
                     const legOffset = 0.6; // mm - half of frame outer ring width (1.2mm / 2)
-                    const groundY = CENTER_Y + (BOUNDARY / 2) * SCALE;
+                    const groundY = CENTER_Y + (BOUNDARY_HEIGHT / 2) * SCALE;
 
                     switch(ring.legType) {
                         case 'none':
@@ -3446,7 +4299,7 @@ read -p "Press Enter to close..."
                 ctx.lineCap = 'butt';
 
                 const legOffset = 0.6; // mm
-                const groundY = CENTER_Y + (BOUNDARY / 2) * SCALE;
+                const groundY = CENTER_Y + (BOUNDARY_HEIGHT / 2) * SCALE;
 
                 bridges.forEach((bridge, bridgeIndex) => {
                     const lens1 = rings[bridge.lens1Index];
@@ -3825,12 +4678,30 @@ read -p "Press Enter to close..."
                     draw();
                 }
             } else if (e.code === 'KeyD') {
-                // D for Delete - remove selected lens
+                // D for Delete - remove selected lens and clean up bridges
                 e.preventDefault();
                 if (selectedLens) {
+                    const deletedIndex = rings.indexOf(selectedLens);
+
+                    // Remove the lens from rings array
                     rings = rings.filter(ring => ring !== selectedLens);
+
+                    // Clean up bridges that reference the deleted lens
+                    bridges = bridges.filter(bridge => {
+                        return bridge.lens1Index !== deletedIndex && bridge.lens2Index !== deletedIndex;
+                    });
+
+                    // Update bridge indices (shift down indices that are higher than deleted)
+                    bridges.forEach(bridge => {
+                        if (bridge.lens1Index > deletedIndex) bridge.lens1Index--;
+                        if (bridge.lens2Index > deletedIndex) bridge.lens2Index--;
+                    });
+
+                    // Clean up occupied points array
+                    occupiedPoints.splice(deletedIndex, 1);
+
                     selectedLens = null;
-                    console.log('Deleted lens');
+                    console.log('Deleted lens and cleaned up bridges');
                     updateInfo();
                     draw();
                 }
