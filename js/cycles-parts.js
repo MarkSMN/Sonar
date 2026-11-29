@@ -675,10 +675,24 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         const dmax = Math.max(Math.hypot(Math.abs(x - cx) + halfW, s - cy), Math.hypot(Math.abs(x - cx) + halfW, e - cy));
         return dmin <= ro + tol && dmax >= ri - tol;
     };
-    const arcPoints = (p, n = 24) => Array.from({ length: n + 1 }, (_, k) => {
-        const t = p.t0 + (k / n) * (p.t1 - p.t0); const rr = (p.ro + p.ri) / 2;
-        return { x: p.cx + Math.cos(t) * rr, y: p.cy + Math.sin(t) * rr };
-    });
+    // dense enough (<= 0.25 mm apart) that crossings of big Us are never skipped
+    const arcPoints = (p) => {
+        const rr = (p.ro + p.ri) / 2;
+        const n = Math.max(24, Math.ceil(((p.t1 - p.t0) * rr) / 0.25));
+        return Array.from({ length: n + 1 }, (_, k) => {
+            const t = p.t0 + (k / n) * (p.t1 - p.t0);
+            return { x: p.cx + Math.cos(t) * rr, y: p.cy + Math.sin(t) * rr };
+        });
+    };
+    // exact distance from a point to an arc piece's centerline
+    const distToArc = (x, y, p) => {
+        const rr = (p.ro + p.ri) / 2;
+        let t = Math.atan2(y - p.cy, x - p.cx);
+        if (t >= p.t0 && t <= p.t1) return Math.abs(Math.hypot(x - p.cx, y - p.cy) - rr);
+        const e0 = Math.hypot(x - (p.cx + Math.cos(p.t0) * rr), y - (p.cy + Math.sin(p.t0) * rr));
+        const e1 = Math.hypot(x - (p.cx + Math.cos(p.t1) * rr), y - (p.cy + Math.sin(p.t1) * rr));
+        return Math.min(e0, e1);
+    };
     const halfW = D.legWidth / 2;
 
     for (let a = 0; a < pieces.length; a++) {
@@ -717,8 +731,7 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
             return arcPoints(A).some(p => bandDist(p.x, p.y, B.x, B.y, ri, ro) <= halfW + tol);
         }
         if (A.kind === 'arc' && B.kind === 'arc') {
-            const pa = arcPoints(A), pb = arcPoints(B);
-            return pa.some(p => pb.some(q => Math.hypot(p.x - q.x, p.y - q.y) <= D.legWidth + tol));
+            return arcPoints(A).some(p => distToArc(p.x, p.y, B) <= D.legWidth + tol);
         }
         return false;
     }
