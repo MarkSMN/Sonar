@@ -612,7 +612,7 @@ function buildScene() {
         layerGroups.push(g);
     });
     buildRods();
-    floor.position.y = -groundY - 0.02;
+    floor.position.y = -P.floorY(groundY) - 0.02;
     floor.visible = state.showFloor;
     placeWall();
     buildLightProjections();
@@ -621,7 +621,7 @@ function buildScene() {
 function placeWall() {
     if (!sculpture) return;
     const n = sculpture.layers.length;
-    wall.position.set(0, -sculpture.groundY + 1000, layerZ(n - 1) - D.frameHeight - state.wallGap);
+    wall.position.set(0, -P.floorY(sculpture.groundY) + 1000, layerZ(n - 1) - D.frameHeight - state.wallGap);
     wall.visible = state.showWall;
 }
 
@@ -935,15 +935,15 @@ function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
         minY = Math.min(minY, r.y - r.radius);
         minX = Math.min(minX, r.x - r.radius); maxX = Math.max(maxX, r.x + r.radius);
     }));
-    const h = s.groundY - (isFinite(minY) ? minY : -s.height / 2);
+    const h = P.floorY(s.groundY) - (isFinite(minY) ? minY : -s.height / 2);
     const a = Math.tan(gBelow), b = Math.tan(tAbove);
     const dist = h / (a + b);
     const camH = a * dist;                                   // above the floor
     const cx = isFinite(minX) ? (minX + maxX) / 2 : 0;
     const midZ = layerZ(s.layers.length - 1) / 2;
     const cam = new THREE.PerspectiveCamera(STUDIO.fov, aspect, 10, 2_000_000);
-    cam.position.set(cx, -s.groundY + camH, midZ + dist);
-    cam.lookAt(cx, -s.groundY + camH + Math.tan(pitch) * dist, midZ);
+    cam.position.set(cx, -P.floorY(s.groundY) + camH, midZ + dist);
+    cam.lookAt(cx, -P.floorY(s.groundY) + camH + Math.tan(pitch) * dist, midZ);
     return { cam, dist };
 }
 
@@ -1010,7 +1010,7 @@ function renderStudioTo(width, height) {
         sc.add(m);
     }
     const { cam, dist } = studioCamera(sculpture, width / height);
-    const floorY = -sculpture.groundY;
+    const floorY = -P.floorY(sculpture.groundY);
     const FLOOR = 1_000_000;   // reaches the horizon; well inside the camera's far plane
     const mirror = new Reflector(new THREE.PlaneGeometry(FLOOR, FLOOR), {
         clipBias: 0.003, textureWidth: width, textureHeight: height, color: 0xffffff,

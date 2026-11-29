@@ -104,6 +104,7 @@ No npm, no build tools. All dependencies loaded as ES6 module imports in HTML fi
 - STLs come from OpenSCAD, not the browser: the bundle's `render.sh` runs the CLI per layer (`-D LAYER=n -D PART="structure"|"washers"|"lenses"`). About 1 minute per layer with OpenSCAD 2021.01.
 - **Structure follows `CYCLES_RULES.md`.** The engine re-legs, then re-solves, any layer that fails `checkLayer()` in `cycles-parts.js` (floating anchor or lens, piece without legs, frame on the ground, leg end in the air). No repairs or added parts - only the homebase's straight legs, curved legs and bridges. Curved legs that don't fit fall back to straight; Vogel Spiral / Force Physics lenses are nudged into tangency first.
 - After changing generation or geometry, run `node tools/verify_physical.mjs 300` (independent pixel-level connectivity test; must report 0 failures and 0 mismatches).
+- Floor = bottom of the U's (`P.floorY(groundY)` = ground + 0.6 mm); straight legs end exactly on it (rule 13). Never add the homebase's +0.1 mm overshoot to ground legs.
 - Layer gap 33.34 mm = (3in rod - 3 x 3.175 mm anchors) / 2; rods pass fully through, so no capped front holes. Lens = 0.2 mm film under a 1.5875 mm retaining ring. SCAD uses the homebase's y-down coordinates.
 
 ## Shelved / Experimental Files

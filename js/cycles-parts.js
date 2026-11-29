@@ -48,6 +48,9 @@ const legTypeName = (lt) => (typeof lt === 'object' && lt) ? lt.type : lt;
  *   legs: axis-aligned boxes from (x0,y0) extending +y by h (SCAD cube semantics)
  *   arcs: half-annulus centered (cx,cy), centerline radius r, spanning the +y half
  */
+/** Floor plane of a printed layer: the outer bottom edge of the U's. */
+export function floorY(groundY) { return groundY + DIMS.legWidth / 2; }
+
 export function layerGeometry(layer, groundY) {
     const D = DIMS;
     const off = D.legOffset;
@@ -55,6 +58,9 @@ export function layerGeometry(layer, groundY) {
     const rings = layer.rings;
     const legs = [];
     const arcs = [];
+    // The print's floor is the bottom of every U (centerline at groundY + half a
+    // leg width), so straight legs run exactly to it: all feet share one plane.
+    const floor = floorY(groundY);
     const leg = (x, y0, h, src) => { if (h > 0) legs.push({ x0: x - half, y0, w: D.legWidth, h, src }); };
     const arc = (cx, cy, r, src) => { if (r > 0) arcs.push({ cx, cy, r, src }); };
 
@@ -68,17 +74,17 @@ export function layerGeometry(layer, groundY) {
 
         switch (t) {
             case 'single':
-                leg(x, y - r, groundY - (y - r) + 0.1, src);
+                leg(x, y - r, floor - (y - r), src);
                 break;
             case 'double':
-                leg(x - (r - off), y, groundY - y + 0.1, src);
-                leg(x + (r - off), y, groundY - y + 0.1, src);
+                leg(x - (r - off), y, floor - y, src);
+                leg(x + (r - off), y, floor - y, src);
                 break;
             case 'left_only':
-                leg(x - (r - off), y, groundY - y + 0.1, src);
+                leg(x - (r - off), y, floor - y, src);
                 break;
             case 'right_only':
-                leg(x + (r - off), y, groundY - y + 0.1, src);
+                leg(x + (r - off), y, floor - y, src);
                 break;
             case 'curved_lc': {
                 const lx = x - (r - off), cbY = y + (r - off);
@@ -736,11 +742,13 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         return false;
     }
 
-    const groundTol = 0.6;
+    // A foot counts only if it reaches the floor plane itself (bottom of the U's).
+    const floor = floorY(groundY), floorTol = 0.01;
+    const onFloor = (y) => y >= floor - floorTol;
     const isGrounded = (p) =>
-        (p.kind === 'leg' && p.by1 >= groundY - groundTol) ||
-        (p.kind === 'arc' && p.t0 <= Math.PI / 2 && p.t1 >= Math.PI / 2 && p.cy + p.ro >= groundY - groundTol) ||
-        (p.kind === 'ring' && opts.framesGround !== false && p.y + p.ro >= groundY - groundTol);
+        (p.kind === 'leg' && onFloor(p.by1)) ||
+        (p.kind === 'arc' && p.t0 <= Math.PI / 2 && p.t1 >= Math.PI / 2 && onFloor(p.cy + p.ro)) ||
+        (p.kind === 'ring' && opts.framesGround !== false && onFloor(p.y + p.ro));
 
     // ---- components
     const byRoot = new Map();
@@ -766,7 +774,7 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
     pieces.forEach((p, i) => {
         if (p.kind !== 'leg') return;
         for (const end of [p.s, p.e]) {
-            if (!p.horiz && end >= groundY - groundTol) continue;
+            if (!p.horiz && onFloor(end)) continue;
             const probe = legPiece(p.horiz, p.line, end - 0.8, end + 0.8, p.src);
             const hit = pieces.some((q, j) => j !== i && (touches(probe, q) || touches(q, probe)));
             if (!hit) danglingLegs.push(p.horiz ? { x: end, y: p.line, src: p.src } : { x: p.line, y: end, src: p.src });
