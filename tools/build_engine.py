@@ -114,6 +114,16 @@ FOOTER = """
             : choice;
     }
 
+    // Acrylic palettes: lens colors sampled from Mark's C4D renders, which match
+    // the physical acrylic. Added after the homebase palettes.
+    Object.assign(COLOR_PALETTES, {
+        acrylic_full: { name: 'Acrylic Full (renders)', colors: ['#FADCFF', '#FAFF78', '#008CFF', '#FFE68C', '#FFA03C', '#DC78FF', '#0032FF', '#FF8264', '#AAC8FF', '#FFFFBE', '#BEB4AA', '#FF82C8', '#F0A0FF'] },
+        acrylic_warm: { name: 'Acrylic Warm', colors: ['#FAFF78', '#FFE68C', '#FFA03C', '#FF8264', '#FFFFBE', '#FADCFF'] },
+        acrylic_cool: { name: 'Acrylic Cool', colors: ['#008CFF', '#0032FF', '#AAC8FF', '#DC78FF', '#F0A0FF', '#FADCFF'] },
+        acrylic_mix:  { name: 'Acrylic Yellow + Blues (greens)', colors: ['#FAFF78', '#008CFF', '#0032FF', '#FFFFBE'] },
+    });
+    PALETTE_ORDER.push('acrylic_full', 'acrylic_warm', 'acrylic_cool', 'acrylic_mix');
+
     function __paletteIndex(key) {
         const i = PALETTE_ORDER.indexOf(key);
         return i >= 0 ? i : 0;

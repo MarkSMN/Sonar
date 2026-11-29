@@ -29,6 +29,10 @@ DIMS.layerPitch = DIMS.layerGap + DIMS.frameHeight;
 export const COLOR_NAMES = {
     '#F4E8A0': 'Yellow', '#E8C5A0': 'Orange', '#E8C4D5': 'Pink', '#A0B0E8': 'Blue',
     '#C4A0E8': 'Purple', '#999999': 'Gray', '#E89090': 'Red',
+    // acrylic colors sampled from the C4D renders
+    '#FADCFF': 'Pale Pink', '#FAFF78': 'Acrylic Yellow', '#008CFF': 'Sky Blue', '#FFE68C': 'Peach',
+    '#FFA03C': 'Acrylic Orange', '#DC78FF': 'Violet', '#0032FF': 'Royal Blue', '#FF8264': 'Salmon',
+    '#AAC8FF': 'Periwinkle', '#FFFFBE': 'Cream', '#BEB4AA': 'Greige', '#FF82C8': 'Hot Pink', '#F0A0FF': 'Lavender',
 };
 export const colorName = (hex) => COLOR_NAMES[(hex || '').toUpperCase()] || hex;
 

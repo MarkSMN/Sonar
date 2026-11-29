@@ -77,6 +77,15 @@
     #favs .fav:hover .x { display: block; }
     #favsEmpty { color: #666; font-size: 10px; }
     #panelToggle { display: none; }
+    #renderView {
+        position: fixed; inset: 0; z-index: 20; display: none;
+        background: rgba(10,10,10,.92); align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 16px;
+    }
+    #renderView.open { display: flex; }
+    #renderView img { max-width: 100%; max-height: calc(100% - 60px); box-shadow: 0 8px 40px rgba(0,0,0,.5); background: #fff; }
+    #renderView .bar { display: flex; gap: 8px; align-items: center; color: #aaa; font-size: 11px; }
+    #renderBusy { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(255,255,255,.55); color: #333; font-size: 12px; letter-spacing: .1em; }
+    #renderBusy.on { display: flex; }
 
     @media (max-width: 800px) {
         body { flex-direction: column; }
@@ -99,6 +108,15 @@
     <div id="hud"><div class="title">CYCLES 3D</div><div id="hudInfo"></div></div>
     <div id="autoBadge">AUTO</div>
     <div id="toast"></div>
+    <div id="renderBusy">RENDERING…</div>
+</div>
+<div id="renderView">
+    <img id="renderImg" alt="Studio render">
+    <div class="bar">
+        <span id="renderInfo"></span>
+        <button id="btnRenderDownload" class="primary">Download PNG</button>
+        <button id="btnRenderClose">Close (Esc)</button>
+    </div>
 </div>
 
 <div id="panel">
@@ -110,6 +128,7 @@
             <button class="primary wide" id="btnNew" title="Space">New sculpture (Space)</button>
             <button id="btnAuto" title="A">Auto: off (A)</button>
             <button id="btnFav" title="F">★ Favorite (F)</button>
+            <button class="wide" id="btnRender" title="R" style="background:#2d4a6b;border-color:#4b78a8;color:#fff">Render studio image (R)</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -159,6 +178,13 @@
     <div class="section">
         <div class="section-title">Look</div>
         <div class="row">
+            <label>Colors</label>
+            <select class="grow" id="colorSet">
+                <option value="acrylic" selected>Acrylic (from renders)</option>
+                <option value="homebase">Homebase pastels</option>
+            </select>
+        </div>
+        <div class="row">
             <label>Lenses</label>
             <select class="grow" id="lensLook">
                 <option value="filter" selected>Color filter (mixes)</option>
@@ -193,8 +219,8 @@
         <label class="check"><input type="checkbox" id="showRings" checked> Retaining rings</label>
         <div class="row">
             <label>Tint</label>
-            <input class="grow" type="range" id="tint" min="0.5" max="4" step="0.1" value="1.2" title="How strongly each lens filters light">
-            <span class="val" id="tintVal">1.2</span>
+            <input class="grow" type="range" id="tint" min="0.5" max="4" step="0.1" value="1.0" title="How strongly each lens filters light">
+            <span class="val" id="tintVal">1.0</span>
         </div>
         <label class="check"><input type="checkbox" id="coloredLight" checked> Colored light on wall + floor</label>
         <label class="check"><input type="checkbox" id="showWall" checked> Wall behind</label>
@@ -233,7 +259,7 @@
         <div class="section-title">Keys</div>
         <div class="help">
             <b>Space</b> new · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
-            <b>1 2 3</b> lock layer · <b>E</b> explode · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> front view · <b>S</b> save bundle
+            <b>1 2 3</b> lock layer · <b>E</b> explode · <b>R</b> render · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> front view · <b>S</b> save bundle
         </div>
     </div>
 </div>
@@ -243,6 +269,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCyclesEngine } from './js/cycles-engine.js';
 import * as P from './js/cycles-parts.js';
 
@@ -269,7 +296,7 @@ const state = {
     explode: 1,
     layerGap: D.layerGap,
     showLenses: true, showRods: true, showFloor: true, showWall: true,
-    tint: 1.2, coloredLight: true, wallGap: 45,
+    tint: 1.0, coloredLight: true, wallGap: 45, colorSet: 'acrylic',
     turntable: false, darkBg: false,
     auto: false, autoSecs: 4,
 };
@@ -344,6 +371,20 @@ const MULTIPLY = {
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
     blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
 };
+// Homebase palette colors -> the acrylic colors sampled from Mark's C4D renders
+// (which match the physical pieces). Colors that aren't homebase pastels
+// (e.g. the Acrylic palettes) pass through unchanged.
+const ACRYLIC = {
+    '#F4E8A0': '#FAFF78',   // Yellow
+    '#E8C5A0': '#FFA03C',   // Orange
+    '#E8C4D5': '#FADCFF',   // Pink -> pale pink
+    '#A0B0E8': '#008CFF',   // Blue -> sky blue
+    '#C4A0E8': '#DC78FF',   // Purple -> violet
+    '#999999': '#BEB4AA',   // Gray -> greige
+    '#E89090': '#FF8264',   // Red -> salmon
+};
+const displayColor = (hex) => state.colorSet === 'acrylic' ? (ACRYLIC[(hex || '').toUpperCase()] || hex) : hex;
+
 function filterColor(hex, strength) {
     // linear-light transmission of a filter: color^strength (thicker / denser gel)
     const c = new THREE.Color(hex);
@@ -495,6 +536,7 @@ function buildLayerLenses(layer) {
 
 const matCache = new Map();
 function lensMaterial(hex) {
+    hex = displayColor(hex);
     const k = state.lensLook + hex + state.tint;
     if (matCache.has(k)) return matCache.get(k);
     const c = new THREE.Color(hex);
@@ -760,7 +802,7 @@ function toggleLock(i) {
 }
 
 function swatches(layer) {
-    const cols = [...new Set(layer.rings.map(r => r.color))];
+    const cols = [...new Set(layer.rings.map(r => displayColor(r.color)))];
     return `<span class="swatches">${cols.map(c => `<i style="background:${c}" title="${P.colorName(c)}"></i>`).join('')}</span>`;
 }
 
@@ -876,6 +918,140 @@ function pngBlob() {
     renderer.render(scene, camera);
     return new Promise(res => renderer.domElement.toBlob(res, 'image/png'));
 }
+// ------------------------------------------------------------------ studio render
+// Only on demand: a separate scene that reproduces the C4D look - flat black
+// structure, flat multiply-mixed acrylic lenses, white backdrop, mirror floor
+// with a horizon-to-foreground gray gradient, low front camera, 4:5 portrait.
+const STUDIO = {
+    width: 1536, height: 1920, fov: 24,
+    // framing measured from the renders (fractions of image height)
+    topFrac: 0.16, groundFrac: 0.81, horizonFrac: 0.735,
+    floorFar: [233, 237, 248], floorNear: [182, 186, 195],
+};
+
+function studioCamera(s) {
+    const t = Math.tan(THREE.MathUtils.degToRad(STUDIO.fov / 2));
+    const pitch = Math.atan((STUDIO.horizonFrac - 0.5) * 2 * t);           // camera tilts up
+    const gBelow = Math.atan((STUDIO.groundFrac - 0.5) * 2 * t) - pitch;  // ground contact below level
+    const tAbove = Math.atan((0.5 - STUDIO.topFrac) * 2 * t) + pitch;     // top above level
+    let minY = Infinity, minX = Infinity, maxX = -Infinity;
+    s.layers.forEach(l => l.rings.forEach(r => {
+        minY = Math.min(minY, r.y - r.radius);
+        minX = Math.min(minX, r.x - r.radius); maxX = Math.max(maxX, r.x + r.radius);
+    }));
+    const h = s.groundY - (isFinite(minY) ? minY : -s.height / 2);
+    const a = Math.tan(gBelow), b = Math.tan(tAbove);
+    const dist = h / (a + b);
+    const camH = a * dist;                                   // above the floor
+    const cx = isFinite(minX) ? (minX + maxX) / 2 : 0;
+    const midZ = layerZ(s.layers.length - 1) / 2;
+    const cam = new THREE.PerspectiveCamera(STUDIO.fov, STUDIO.width / STUDIO.height, 1, 20000);
+    cam.position.set(cx, -s.groundY + camH, midZ + dist);
+    cam.lookAt(cx, -s.groundY + camH + Math.tan(pitch) * dist, midZ);
+    return { cam, dist };
+}
+
+function floorGradientMaterial(camZ, dist) {
+    const f = STUDIO.floorFar.map(v => v / 255), n = STUDIO.floorNear.map(v => v / 255);
+    return new THREE.ShaderMaterial({
+        uniforms: {
+            camZ: { value: camZ }, dNear: { value: dist * 0.75 }, dFar: { value: dist * 3.5 },
+            cFar: { value: new THREE.Vector3(...f) }, cNear: { value: new THREE.Vector3(...n) },
+        },
+        vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: `uniform float camZ, dNear, dFar; uniform vec3 cFar, cNear; varying vec3 vW;
+            void main(){ float t = smoothstep(dNear, dFar, camZ - vW.z); gl_FragColor = vec4(mix(cNear, cFar, t), 1.0); }`,
+        ...MULTIPLY,
+    });
+}
+
+async function renderStudio() {
+    if (!sculpture) return null;
+    const t0 = performance.now();
+    const r2 = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    r2.setPixelRatio(1);
+    r2.setSize(STUDIO.width, STUDIO.height, false);
+    r2.outputColorSpace = THREE.SRGBColorSpace;
+    r2.toneMapping = THREE.NoToneMapping;
+
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color(0xffffff);
+    const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const keepLook = state.lensLook, keepSet = state.colorSet, keepTint = state.tint;
+    state.lensLook = 'filter'; state.colorSet = 'acrylic'; state.tint = 1.0;
+    const mats = new Map();
+    const lensMat = (hex) => {
+        const c = displayColor(hex);
+        if (!mats.has(c)) mats.set(c, new THREE.MeshBasicMaterial({ color: new THREE.Color(c), ...MULTIPLY }));
+        return mats.get(c);
+    };
+    const groups = [];
+    try {
+        sculpture.layers.forEach((layer, i) => {
+            const g = new THREE.Group();
+            g.rotation.x = Math.PI;
+            g.position.z = layerZ(i);
+            const geos = buildLayerStructure(layer, sculpture.groundY, null, false);
+            if (geos.normal) g.add(new THREE.Mesh(geos.normal, black));
+            for (const { color, geo } of buildLayerLenses(layer)) g.add(new THREE.Mesh(geo, lensMat(color)));
+            sc.add(g); groups.push(g);
+        });
+    } finally {
+        state.lensLook = keepLook; state.colorSet = keepSet; state.tint = keepTint;
+    }
+    // rods
+    const n = sculpture.layers.length, len = -(layerZ(n - 1) - D.frameHeight), side = D.anchorHole - 0.2;
+    for (const a of sculpture.anchors) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(side, side, len), black);
+        m.position.set(a.x, -a.y, -len / 2);
+        sc.add(m);
+    }
+    const { cam, dist } = studioCamera(sculpture);
+    // mirror floor + gray gradient multiplied over it
+    const floorY = -sculpture.groundY;
+    const mirror = new Reflector(new THREE.PlaneGeometry(40000, 40000), {
+        clipBias: 0.003, textureWidth: STUDIO.width, textureHeight: STUDIO.height, color: 0xffffff,
+    });
+    mirror.rotation.x = -Math.PI / 2;
+    mirror.position.y = floorY - 0.05;
+    sc.add(mirror);
+    const tint = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), floorGradientMaterial(cam.position.z, dist));
+    tint.rotation.x = -Math.PI / 2;
+    tint.position.y = floorY;
+    tint.renderOrder = 10;
+    sc.add(tint);
+
+    r2.render(sc, cam);
+    const blob = await new Promise(res => r2.domElement.toBlob(res, 'image/png'));
+    // clean up the one-off scene
+    disposeTree(sc);
+    mats.forEach(m => m.dispose()); black.dispose();
+    mirror.getRenderTarget().dispose();
+    r2.dispose();
+    return { blob, ms: performance.now() - t0 };
+}
+
+let lastRender = null;
+async function openStudioRender() {
+    if (!sculpture) return;
+    $('renderBusy').classList.add('on');
+    await new Promise(r => setTimeout(r, 30));     // let the busy label paint
+    try {
+        const res = await renderStudio();
+        if (!res) return;
+        if (lastRender) URL.revokeObjectURL(lastRender.url);
+        lastRender = { ...res, url: URL.createObjectURL(res.blob), seed: sculpture.seed };
+        $('renderImg').src = lastRender.url;
+        $('renderInfo').textContent = `seed ${sculpture.seed} · ${STUDIO.width}×${STUDIO.height} · ${Math.round(res.ms)} ms`;
+        $('renderView').classList.add('open');
+    } catch (err) {
+        console.error(err);
+        toast('Render failed: ' + err.message);
+    } finally {
+        $('renderBusy').classList.remove('on');
+    }
+}
+
 const exportSettings = () => ({ layerGap: state.layerGap, frameColors: state.frameColors.slice(0, sculpture.layers.length) });
 
 function addSVGs(folder) {
@@ -898,6 +1074,8 @@ async function exportBundle() {
     const hb = root.folder('homebase_layers');
     sculpture.layers.forEach((_, i) => hb.file(`${baseName()}_layer${i + 1}.json`, JSON.stringify(P.layerToHomebaseJSON(sculpture, i), null, 2)));
     root.file(`${baseName()}.png`, await pngBlob());
+    const studio = await renderStudio();
+    if (studio) root.file(`${baseName()}_studio.png`, studio.blob);
     root.file('README.txt', readme());
     const blob = await zip.generateAsync({ type: 'blob', platform: 'UNIX' });
     download(`${baseName()}.zip`, blob);
@@ -979,6 +1157,10 @@ function bind() {
     $('samePalette').onchange = (e) => { state.samePalette = e.target.checked; generate(state.seed); };
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
+    $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };
+    $('btnRender').onclick = openStudioRender;
+    $('btnRenderClose').onclick = () => $('renderView').classList.remove('open');
+    $('btnRenderDownload').onclick = () => { if (lastRender) download(`cycles3d_${lastRender.seed}_studio.png`, lastRender.blob); };
     $('frameScheme').onchange = (e) => {
         state.frameScheme = e.target.value;
         if (FRAME_SCHEMES[state.frameScheme]) state.frameColors = FRAME_SCHEMES[state.frameScheme].slice();
@@ -1019,6 +1201,11 @@ function bind() {
     window.addEventListener('keydown', (e) => {
         if (e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key.toLowerCase();
+        if ($('renderView').classList.contains('open')) {
+            if (k === 'escape' || k === 'r') $('renderView').classList.remove('open');
+            return;
+        }
+        if (k === 'r') { openStudioRender(); return; }
         if (k === ' ') { e.preventDefault(); generate(randomSeed()); }
         else if (k === 'a') setAuto(!state.auto);
         else if (k === 'f') addFavorite();
