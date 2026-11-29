@@ -114,6 +114,14 @@ A bridge joins attachment points `L`, `C` or `R` of two lenses (left side, botto
 4. **Vogel Spiral / Force Physics** only worked when Mark added a lot of legs and nudged lenses slightly into tangency by hand. Automating that means: shift each lens the small distance to tangency with its nearest lens/anchor, then give every resulting piece legs.
 5. **Allowed structure is only:** straight legs, curved (U) legs, bridges. No horizontal arms, no added struts. Legs start on the frame's outer wall (`legOffset 0.6`) and end on the ground or in a U - never short, never past.
 
+6. **Reject any layer with a floating anchor or a floating lens** (re-roll it). Attached means: tangent to a frame, OR a leg/U/bridge runs through it. A lens held only because another lens's leg runs through its frame is valid - and a favorite look. (In print the lens opening cuts that leg, but the frame bridges the two halves.)
+7. **Vogel Spiral / Force Physics: automate the hand fix** - nudge lenses into tangency, then add legs.
+8. **Curved leg that won't fit -> straight leg** (confirmed).
+9. **Layers are held together by 3" (76.2 mm) 3D-printed square stock** through the square anchor holes.
+10. **The lens is 0.2 mm thin** and rests in the back cut-out (the channel) of its frame ring.
+
+Measured pass rate of rule 6 on today's generator (before fixes 7-8): Dense Packing 99%, Apollonian 88%, Ring 86%, Halo/Void 84%, Micro Cluster 65%, Twins/Wave 62%, Sparse Giant 56%, Minimalist/Top-Heavy 47%, OG 40%, Triangulated 36%, Bottom-Heavy 35%, Vogel/Force 0%. Rejections: floating anchor 1225, empty layer 349, piece with no legs 131. At 1-3 ms per attempt, re-rolling is cheap.
+
 ### Untouched anchors - why they happen
 
 Every lens picks **one random anchor** to be tangent to. With few lenses, an anchor can simply never be picked (or every attempt next to it is blocked). Measured unused anchors per layer: Micro Cluster (OG) 1.4, Twins 1.2, Wave Flow 0.9, Triangulated Core 0.7, most others 0.0-0.6. In that layer the disc prints but nothing touches it.
