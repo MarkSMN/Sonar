@@ -118,6 +118,7 @@
             <button id="btnFav" title="F">★ Favorite (F)</button>
             <button id="btnRender" title="R" style="background:#2d4a6b;border-color:#4b78a8;color:#fff">Rendered view (R)</button>
             <button id="btnStudioPNG" title="1536 x 1920 portrait, framed like the C4D renders">Studio PNG 4:5 ↓</button>
+            <button id="btnRecolor" title="P - same composition, a new palette (the 2D builder's P key)">Recolor (P)</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -291,7 +292,7 @@
     <div class="section">
         <div class="section-title">Keys</div>
         <div class="help">
-            <b>Space</b> new · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
+            <b>Space</b> new · <b>P</b> recolor (same shape) · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
             <b>1 2 3</b> lock layer · <b>E</b> explode ·  <b>R</b> rendered view · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> rendered front view · <b>S</b> save bundle
         </div>
     </div>
@@ -894,7 +895,7 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase'))
+    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase'))
         ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}` : '');
 }
 function readStyleHash() {
@@ -965,6 +966,13 @@ function shuffleStyle() {
         if (card) card.querySelectorAll('select').forEach(sel => { sel.value = ''; });
     }
     syncStyleControls();
+}
+// Same shape, new colors. A copy goes into history (Back restores the old colors).
+function recolor(n = randomSeed()) {
+    if (!sculpture) return;
+    const s = JSON.parse(JSON.stringify(sculpture));
+    S.recolorSculpture(engine, s, n, { palettes: state.palettes, locked: state.locked, samePalette: state.samePalette });
+    setSculpture(s);
 }
 function newSculpture() {
     if (state.shuffleStyle) shuffleStyle();
@@ -1463,6 +1471,7 @@ function bind() {
     renderFrameColorInputs();
 
     $('btnNew').onclick = newSculpture;
+    $('btnRecolor').onclick = () => recolor();
     $('shuffleStyle').checked = state.shuffleStyle;
     $('shuffleStyle').onchange = (e) => { state.shuffleStyle = e.target.checked; safeStorage.set('cycles3d.shuffleStyle', state.shuffleStyle); };
     $('btnAuto').onclick = () => setAuto(!state.auto);
@@ -1550,6 +1559,7 @@ function bind() {
         const k = e.key.toLowerCase();
         if (k === 'r') { stillOn ? hideStill() : showStill(); return; }
         if (k === ' ') { e.preventDefault(); newSculpture(); }
+        else if (k === 'p') { e.preventDefault(); recolor(); }
         else if (k === 'a') setAuto(!state.auto);
         else if (k === 'f') addFavorite();
         else if (k === 'arrowleft') stepHistory(-1);
@@ -1602,9 +1612,11 @@ bind();
 applyBackground();
 resize();
 renderFavs();
-const hashSeed = parseInt((location.hash.match(/seed=(\d+)/) || [])[1], 10);
+const hashSeed = parseInt((location.hash.match(/[#&]seed=(\d+)/) || [])[1], 10);
+const hashRecolor = parseInt((location.hash.match(/[#&]recolor=(\d+)/) || [])[1], 10);
 readStyleHash(); syncStyleControls();
 generate(hashSeed > 0 ? hashSeed : randomSeed());
+if (hashRecolor > 0) recolor(hashRecolor);
 animate();
 window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure, studioPNG, showStill, frameCamera, pngBlob, matchStudioCamera, get stillOn() { return stillOn; } };
 </script>

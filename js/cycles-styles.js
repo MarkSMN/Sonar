@@ -252,3 +252,34 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     s.roleViolations = best.misordered;
     return s;
 }
+
+/**
+ * Recolor a sculpture without touching its shape (the homebase's P key): pick a
+ * color plan, or a palette per layer, and deal the colors round-robin in lens
+ * order - the 2D rule: lens i gets colors[i % n]. Deterministic from `n`.
+ * opts: { palettes: [key|null per layer], locked: [bool], samePalette }
+ */
+export function recolorSculpture(engine, s, n, opts = {}) {
+    let a = (n ^ 0x2F6B9A1D) >>> 0;
+    const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const plans = Object.keys(COLOR_PLANS);
+    const plan = plans[Math.floor(r() * plans.length)];
+    const L = s.layers.length;
+    const planColors = COLOR_PLANS[plan].layers ? COLOR_PLANS[plan].layers.slice(COLOR_PLANS[plan].layers.length - L) : null;
+    const pal = () => engine.PALETTE_ORDER[Math.floor(r() * engine.PALETTE_ORDER.length)];
+    const shared = pal();
+    s.layers.forEach((layer, i) => {
+        const offset = Math.floor(r() * 6);
+        if ((opts.locked || [])[i]) return;
+        let colors, name;
+        if (opts.palettes && opts.palettes[i]) { name = opts.palettes[i]; colors = engine.COLOR_PALETTES[name].colors; }
+        else if (planColors) { colors = planColors[i]; name = `${COLOR_PLANS[plan].name} · layer ${i + 1}`; }
+        else { name = opts.samePalette ? shared : pal(); colors = engine.COLOR_PALETTES[name].colors; }
+        layer.rings.forEach((ring, k) => { ring.color = colors[(k + offset) % colors.length]; });
+        layer.palette = name;
+    });
+    s.recolor = n;
+    s.recolorPlan = plan;          // s.style keeps the settings that made the shape (links reproduce it)
+    s.front = frontStats(s);
+    return plan;
+}
