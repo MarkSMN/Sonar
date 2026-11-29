@@ -398,7 +398,7 @@ module u_arc(cx, cy, r) {
     }
 }
 
-function frame_color(i) = ${scadSelect(frameColors.slice(0, n).map((c, i) => `"${c || '#EDEAE3'}"`), '"#EDEAE3"')};
+function frame_color(i) = ${scadSelect(frameColors.slice(0, n).map((c, i) => `"${c || '#222222'}"`), '"#222222"')};
 
 // ---------------------------------------------------------------- anchors (shared)
 module anchors_outer() {
