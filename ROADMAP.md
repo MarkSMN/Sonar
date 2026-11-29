@@ -14,6 +14,10 @@ Ideas Mark wants to implement, in rough order. Every item keeps the physical rul
 - Shuffle: every new sculpture picks random Style settings (checkbox; workspace and Look untouched).
 - Simple layout: the early desktop pieces - 2-3 large lenses per layer (6-9 in all), no small filler; scales with the workspace (Desktop 18-53 mm radius, 250 x 250 up to 90 mm). Generation never ships a rule-breaking sculpture (32 tries, then the plain version).
 - Hub layout: anchors placed on one circle so a single large lens touches all three (center = circumcenter); one layer is the hub, the others Simple. On Minimal the hub layer can hang on the rods with no legs.
+- Recolor (P) and one palette per sculpture (rule 18).
+- Suspended lenses: on a leg (through or along its wall), cradled in a U, or on a single bridge; Suspended menu None / Some / Many (rule 19).
+- Contact sheet (G): 12 rendered sculptures at once; click to open, star to save.
+- Breed: two favorites (or one + the current piece) -> a sheet of 12 offspring: Style genes from either parent (12% mutation), one parent's anchors, often one of its frames, one parent's palette (js/cycles-breed.js).
 
 ## Next
 
@@ -32,9 +36,8 @@ Seen in Mark's 2D edits (2026-11-29): an anchor attached only because a leg runs
 ### More layouts
 Ideas not built yet: Echo (the same shape repeated through the three layers), Rain (lenses hanging at different heights from a high bridge), Window (a ring of lenses around an empty center).
 
-### Suspended lenses (Phase 2 of the leg logic)
-A lens held only by structure: a leg through its frame, sitting in a U, or a single bridge to one
-outside edge (confirmed to print).
+### Breeding, next steps
+Ideas: breed a whole sheet from the current child (generations), a mutation slider, lock the genes you like.
 
 ### Density control
 Candidate picker that scores crowding around the anchors: Airy / Balanced / Dense.

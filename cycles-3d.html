@@ -82,6 +82,21 @@
     #toast { z-index: 3; }
     #stillHint { position: absolute; right: 14px; bottom: 12px; z-index: 2; display: none; color: #777; font-size: 10px; letter-spacing: .08em; pointer-events: none; }
     #stillHint.on { display: block; }
+    #sheet { position: absolute; inset: 0; z-index: 5; background: #fff; display: none; flex-direction: column; }
+    #sheet.on { display: flex; }
+    #sheet .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font: 11px 'Courier New', monospace; color: #333; border-bottom: 1px solid #eee; }
+    #sheet .bar .t { flex: 1; }
+    #sheet .bar button { padding: 4px 10px; font-size: 11px; }
+    #sheetGrid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(3, 1fr); gap: 6px; padding: 6px; min-height: 0; }
+    #sheetGrid .cell { position: relative; border: 1px solid #e6e6e6; cursor: pointer; overflow: hidden; background: #fafafa; display: flex; align-items: center; justify-content: center; }
+    #sheetGrid .cell:hover { border-color: #111; }
+    #sheetGrid .cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #sheetGrid .cell .lbl { position: absolute; left: 4px; bottom: 3px; font: 9px 'Courier New', monospace; color: #555; background: rgba(255,255,255,.8); padding: 0 3px; }
+    #sheetGrid .cell .star { position: absolute; right: 4px; top: 3px; font-size: 14px; background: rgba(255,255,255,.8); border: none; cursor: pointer; padding: 0 4px; }
+    #sheetGrid .cell .wait { font: 10px 'Courier New', monospace; color: #aaa; }
+    #favs .fav .par { position: absolute; top: 1px; left: 3px; font-size: 10px; background: rgba(255,255,255,.85); border: none; padding: 0 3px; cursor: pointer; color: #999; }
+    #favs .fav.parent { outline: 2px solid #d43; outline-offset: -2px; }
+    #favs .fav.parent .par { color: #d43; }
 
     @media (max-width: 800px) {
         body { flex-direction: column; }
@@ -105,6 +120,11 @@
     <div id="autoBadge">AUTO</div>
     <div id="toast"></div>
     <div id="stillHint">RENDERED · DRAG TO ORBIT</div>
+    <div id="sheet">
+        <div class="bar"><span class="t" id="sheetTitle">Contact sheet</span>
+            <button id="sheetAgain">Another sheet</button><button id="sheetClose">Close (Esc)</button></div>
+        <div id="sheetGrid"></div>
+    </div>
 </div>
 
 <div id="panel">
@@ -119,6 +139,7 @@
             <button id="btnRender" title="R" style="background:#2d4a6b;border-color:#4b78a8;color:#fff">Rendered view (R)</button>
             <button id="btnStudioPNG" title="1536 x 1920 portrait, framed like the C4D renders">Studio PNG 4:5 ↓</button>
             <button id="btnRecolor" title="P - same composition, a new palette (the 2D builder's P key)">Recolor (P)</button>
+            <button id="btnSheet" title="G - 12 new sculptures at once; click one to open it">Contact sheet (G)</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -164,6 +185,10 @@
         <div class="row">
             <label>Legs</label>
             <select class="grow" id="styleLegs"></select>
+        </div>
+        <div class="row">
+            <label>Suspended</label>
+            <select class="grow" id="styleSuspend"></select>
         </div>
         <div class="help" id="styleHelp"></div>
         <div class="help" id="frontInfo" style="margin-top:4px"></div>
@@ -287,12 +312,14 @@
         <div class="section-title">Favorites <button id="btnClearFavs" style="padding:2px 6px;font-size:9px">clear</button></div>
         <div id="favs"></div>
         <div id="favsEmpty">Press F to save the current sculpture here.</div>
+        <div class="btns" style="margin-top:6px"><button class="wide" id="btnBreed" disabled>Breed: pick 1-2 parents (♥)</button></div>
+        <div class="help" id="breedHelp">♥ a favorite to make it a parent. Two parents: a sheet of 12 offspring. One parent: it breeds with what's on screen. A child takes each Style setting from one parent or the other (with the odd mutation), one parent's anchors, often one of its frames, and one parent's palette.</div>
     </div>
 
     <div class="section">
         <div class="section-title">Keys</div>
         <div class="help">
-            <b>Space</b> new · <b>P</b> recolor (same shape) · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
+            <b>Space</b> new · <b>G</b> contact sheet · <b>P</b> recolor (same shape) · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
             <b>1 2 3</b> lock layer · <b>E</b> explode ·  <b>R</b> rendered view · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> rendered front view · <b>S</b> save bundle
         </div>
     </div>
@@ -307,6 +334,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCyclesEngine } from './js/cycles-engine.js';
 import * as P from './js/cycles-parts.js';
 import * as S from './js/cycles-styles.js';
+import * as Br from './js/cycles-breed.js';
 
 const D = P.DIMS;
 const engine = createCyclesEngine();
@@ -335,7 +363,7 @@ const state = {
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
     shuffleStyle: true,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -895,8 +923,8 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase'))
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}` : '');
+    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
@@ -907,6 +935,7 @@ function readStyleHash() {
     if (S.ANCHOR_MODES[get('anchors')]) state.style.anchors = get('anchors');
     if (S.SPREAD_MODES[get('spread')]) state.style.spread = get('spread');
     if (S.LAYOUTS[get('layout')]) state.style.layout = get('layout');
+    if (S.SUSPEND_MODES[get('suspend')]) state.style.suspend = get('suspend');
 }
 // Top-down footprint: x across the piece, depth front (bottom) to back (top).
 function drawFootprint() {
@@ -943,6 +972,7 @@ function styleHelpText() {
         mix: 'each layer gets Drift, Constellation or Orbit.',
     };
     if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]} Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)`);
+    if (state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
     if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
     if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
     if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
@@ -958,6 +988,7 @@ function shuffleStyle() {
     state.style = {
         depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS),
         layout: pick(S.LAYOUTS), spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES),
+        suspend: pick(S.SUSPEND_MODES),
     };
     for (let i = 0; i < MAX_LAYERS; i++) {
         if (state.locked[i]) continue;
@@ -973,6 +1004,65 @@ function recolor(n = randomSeed()) {
     const s = JSON.parse(JSON.stringify(sculpture));
     S.recolorSculpture(engine, s, n, { palettes: state.palettes, locked: state.locked, samePalette: state.samePalette });
     setSculpture(s);
+}
+// ------------------------------------------------------------------ contact sheet + breeding
+function genOpts(seed) {
+    return {
+        seed, layerCount: state.layerCount, workspace: state.workspace, lensScale: state.lensScale,
+        strategies: [null, null, null], legStrategies: [null, null, null], palettes: [null, null, null],
+        accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
+    };
+}
+function randomStyle() {
+    const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
+    return { depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS), layout: pick(S.LAYOUTS),
+             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES) };
+}
+// a small rendered still of any sculpture (the studio render, framed like the view)
+function thumbOf(s, w, h) {
+    const keep = sculpture;
+    sculpture = s;
+    try { renderStudioTo(w, h); return studioRenderer().domElement.toDataURL('image/jpeg', 0.85); }
+    finally { sculpture = keep; }
+}
+let sheetRun = 0, sheetMake = null;
+const sheetItems = [];
+async function openSheet(title, make) {
+    const run = ++sheetRun;
+    sheetMake = { title, make };
+    hideStill();
+    $('sheet').classList.add('on');
+    $('sheetTitle').textContent = title;
+    const grid = $('sheetGrid');
+    grid.innerHTML = Array.from({ length: 12 }, (_, i) => `<div class="cell" data-i="${i}"><span class="wait">…</span></div>`).join('');
+    sheetItems.length = 0;
+    const cell0 = grid.children[0].getBoundingClientRect();
+    const w = Math.max(160, Math.round(cell0.width * 1.5)), h = Math.max(120, Math.round(cell0.height * 1.5));
+    for (let i = 0; i < 12; i++) {
+        await new Promise(r => setTimeout(r, 0));                   // let each thumbnail paint as it lands
+        if (run !== sheetRun) return;                                // a newer sheet replaced this one
+        const s = make(i);
+        if (!s) { grid.children[i].innerHTML = '<span class="wait">no valid child</span>'; continue; }
+        sheetItems[i] = s;
+        const st = s.style || {};
+        const lbl = s.parents ? `child of ${s.parents.join(' × ')}${s.keptFrame ? ` · keeps frame ${s.keptFrame}` : ''}` : `${st.layout || 'homebase'} · ${st.legs || 'classic'}`;
+        grid.children[i].innerHTML = `<img src="${thumbOf(s, w, h)}" alt=""><span class="lbl">${s.seed} · ${lbl}</span><button class="star" data-star="${i}" title="save to favorites">☆</button>`;
+    }
+    if (stillOn) showStill();
+}
+function closeSheet() { sheetRun++; $('sheet').classList.remove('on'); if (state.renderedView && sculpture) showStill(); }
+function freshSheet() {
+    openSheet('Contact sheet: 12 new sculptures' + (state.shuffleStyle ? ' (shuffled styles)' : ''), () => {
+        const st = state.shuffleStyle ? randomStyle() : { ...state.style };
+        return S.generateStyled(engine, genOpts(randomSeed()), { ...st, lensScale: state.lensScale });
+    });
+}
+function breedSheet() {
+    const favs = safeStorage.get(FAV_KEY, []).filter(f => parents.has(f.saved));
+    if (!favs.length) return;
+    const A = P.sculptureFromJSON(favs[0].json);
+    const B = favs[1] ? P.sculptureFromJSON(favs[1].json) : sculpture;
+    openSheet(`Offspring of ${A.seed} × ${B.seed}`, () => Br.breed(engine, A, B, randomSeed(), genOpts(0)));
 }
 function newSculpture() {
     if (state.shuffleStyle) shuffleStyle();
@@ -1020,7 +1110,7 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     sculpture = s;
     analysis = P.checkSculpture(s);
     if (s.style) {
-        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS };
+        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES };
         for (const [k, o] of Object.entries(OPTS)) if (o[s.style[k]]) state.style[k] = s.style[k];
         if ($('styleDepth')) syncStyleControls();
     }
@@ -1113,7 +1203,7 @@ function updateInfo() {
         btn.textContent = state.locked[i] ? 'Locked' : 'Lock';
         const l = sculpture.layers[i];
         $(`layerInfo${i}`).innerHTML = l
-            ? `${l.role ? `<b>${l.role}</b> · ` : ''}${l.strategy}${l.poles ? ` (${l.poles} on poles${l.rescued ? '; rebuilt - the homebase strategy could not reach anchors this far apart' : ''})` : ''} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
+            ? `${l.role ? `<b>${l.role}</b> · ` : ''}${l.strategy}${l.suspended ? ` + ${l.suspended} suspended` : ''}${l.poles ? ` (${l.poles} on poles${l.rescued ? '; rebuilt - the homebase strategy could not reach anchors this far apart' : ''})` : ''} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
             : '';
     }
     $('seedInput').value = sculpture.seed;
@@ -1166,20 +1256,33 @@ function snapshotPNG(size = 180) {
 function addFavorite() {
     if (!sculpture) return;
     const favs = safeStorage.get(FAV_KEY, []);
-    favs.unshift({ seed: sculpture.seed, thumb: snapshotPNG(), json: P.sculptureToJSON(sculpture, { layerGap: state.layerGap }), saved: Date.now() });
+    favs.unshift({ seed: sculpture.seed, thumb: snapshotPNG(), json: P.sculptureToJSON(sculpture, { layerGap: state.layerGap }), saved: uniqueStamp() });
     if (favs.length > 48) favs.length = 48;
     if (!safeStorage.set(FAV_KEY, favs)) { toast('Could not save (browser storage blocked or full)'); return; }
     renderFavs();
     toast(`★ Saved seed ${sculpture.seed}`);
 }
+const parents = new Set();     // favorites (by saved time) chosen as breeding parents
+let lastStamp = 0;
+const uniqueStamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1));   // favorites are told apart by this
 function renderFavs() {
     const favs = safeStorage.get(FAV_KEY, []);
     $('favsEmpty').style.display = favs.length ? 'none' : '';
     $('favs').innerHTML = favs.map((f, i) =>
-        `<div class="fav" data-i="${i}" title="seed ${f.seed}"><img src="${f.thumb}" alt=""><span>${f.seed}</span><button class="x" data-del="${i}">×</button></div>`).join('');
+        `<div class="fav${parents.has(f.saved) ? ' parent' : ''}" data-i="${i}" title="seed ${f.seed}"><img src="${f.thumb}" alt=""><span>${f.seed}</span><button class="par" data-par="${i}" title="parent for breeding">♥</button><button class="x" data-del="${i}">×</button></div>`).join('');
+    const n = favs.filter(f => parents.has(f.saved)).length;
+    $('btnBreed').disabled = n === 0;
+    $('btnBreed').textContent = n === 2 ? 'Breed these two (sheet of 12)' : n === 1 ? 'Breed with what\'s on screen (sheet of 12)' : 'Breed: pick 1-2 parents (♥)';
 }
 $('favs').addEventListener('click', (e) => {
     const favs = safeStorage.get(FAV_KEY, []);
+    if (e.target.dataset.par !== undefined) {
+        const f = favs[+e.target.dataset.par];
+        if (parents.has(f.saved)) parents.delete(f.saved);
+        else { if (parents.size >= 2) parents.delete([...parents][0]); parents.add(f.saved); }
+        renderFavs();
+        return;
+    }
     if (e.target.dataset.del !== undefined) {
         favs.splice(+e.target.dataset.del, 1);
         safeStorage.set(FAV_KEY, favs);
@@ -1461,6 +1564,7 @@ function syncStyleControls() {
     $('styleAnchors').value = state.style.anchors;
     $('styleSpread').value = state.style.spread;
     $('styleLayout').value = state.style.layout;
+    $('styleSuspend').value = state.style.suspend;
     $('styleAnchors').disabled = state.style.layout !== 'homebase';   // layouts attach anchors their own way
     $('styleHelp').innerHTML = styleHelpText();
 }
@@ -1472,6 +1576,29 @@ function bind() {
 
     $('btnNew').onclick = newSculpture;
     $('btnRecolor').onclick = () => recolor();
+    $('btnSheet').onclick = freshSheet;
+    $('btnBreed').onclick = breedSheet;
+    $('sheetClose').onclick = closeSheet;
+    $('sheetAgain').onclick = () => sheetMake && openSheet(sheetMake.title, sheetMake.make);
+    $('sheetGrid').addEventListener('click', (e) => {
+        const star = e.target.dataset.star;
+        if (star !== undefined) {
+            const s = sheetItems[+star];
+            if (!s) return;
+            const favs = safeStorage.get(FAV_KEY, []);
+            const img = e.target.parentElement.querySelector('img');
+            favs.unshift({ seed: s.seed, thumb: img ? img.src : '', json: P.sculptureToJSON(s, { layerGap: state.layerGap }), saved: uniqueStamp() });
+            if (favs.length > 48) favs.length = 48;
+            safeStorage.set(FAV_KEY, favs); renderFavs();
+            e.target.textContent = '★';
+            return;
+        }
+        const cell = e.target.closest('.cell');
+        const s = cell && sheetItems[+cell.dataset.i];
+        if (!s) return;
+        closeSheet();
+        setSculpture(s);
+    });
     $('shuffleStyle').checked = state.shuffleStyle;
     $('shuffleStyle').onchange = (e) => { state.shuffleStyle = e.target.checked; safeStorage.set('cycles3d.shuffleStyle', state.shuffleStyle); };
     $('btnAuto').onclick = () => setAuto(!state.auto);
@@ -1494,6 +1621,7 @@ function bind() {
     fillSelect($('styleAnchors'), Object.entries(S.ANCHOR_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleSpread'), Object.entries(S.SPREAD_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleLayout'), Object.entries(S.LAYOUTS).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleSuspend'), Object.entries(S.SUSPEND_MODES).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
@@ -1502,6 +1630,7 @@ function bind() {
     $('styleAnchors').onchange = onStyle('anchors');
     $('styleSpread').onchange = onStyle('spread');
     $('styleLayout').onchange = onStyle('layout');
+    $('styleSuspend').onchange = onStyle('suspend');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };
@@ -1558,6 +1687,8 @@ function bind() {
         if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key.toLowerCase();
         if (k === 'r') { stillOn ? hideStill() : showStill(); return; }
+        if (k === 'escape' && $('sheet').classList.contains('on')) { closeSheet(); return; }
+        if (k === 'g') { e.preventDefault(); freshSheet(); return; }
         if (k === ' ') { e.preventDefault(); newSculpture(); }
         else if (k === 'p') { e.preventDefault(); recolor(); }
         else if (k === 'a') setAuto(!state.auto);

@@ -12,7 +12,8 @@ import { pruneLegs, connectParts, LEG_MODES } from './cycles-structure.js';
 import { checkLayer, PART_RULES } from './cycles-parts.js';
 import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
 import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
-export { LEG_MODES, ANCHOR_MODES, LAYOUTS };
+import { suspendLenses, SUSPEND_MODES } from './cycles-suspend.js';
+export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
@@ -220,6 +221,9 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const finish = (c) => {
         const s = c.s;
         s.layers.forEach((L, i) => { if (L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
+        // suspended lenses go in last, once every layer already holds together
+        if (!s.layers.some(l => l.failed)) suspendLenses(s, style.suspend, c.seed,
+            style.layout === 'simple' || style.layout === 'hub' ? { minRadius: 28 * (s.width / 250) } : {});
         s.layers.forEach(L => {
             if (!L.rings.length || L.failed) return;
             const chk = checkLayer(L, s.anchors, s.groundY, PART_RULES);
@@ -237,7 +241,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     for (let k = n; !best && k < n + 24; k++) { const c = build(k); if (finish(c)) best = c; else pool.push(c); }
     if (!best) {
         // never ship a sculpture that breaks a rule: plain generation for this seed
-        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase' };
+        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none' };
         if (JSON.stringify({ ...style, lensScale: undefined }) !== JSON.stringify({ ...plain, lensScale: undefined })) {
             const s = generateStyled(engine, baseOpts, plain, candidates);
             s.styleFallback = { ...style };
