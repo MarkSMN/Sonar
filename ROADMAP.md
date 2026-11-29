@@ -13,6 +13,7 @@ Ideas Mark wants to implement, in rough order. Every item keeps the physical rul
 - Parts rule + connecting bridges: every part holds 2+ anchors; bridges join clusters (often crossing a third frame) so each layer prints as one piece (rule 17).
 - Shuffle: every new sculpture picks random Style settings (checkbox; workspace and Look untouched).
 - Simple layout: the early desktop pieces - 2-3 large lenses per layer (6-9 in all), no small filler; scales with the workspace (Desktop 18-53 mm radius, 250 x 250 up to 90 mm). Generation never ships a rule-breaking sculpture (32 tries, then the plain version).
+- Hub layout: anchors placed on one circle so a single large lens touches all three (center = circumcenter); one layer is the hub, the others Simple. On Minimal the hub layer can hang on the rods with no legs.
 
 ## Next
 

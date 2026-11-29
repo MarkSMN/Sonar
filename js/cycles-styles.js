@@ -11,7 +11,7 @@ import { sculptureBalance } from './cycles-parts.js';
 import { pruneLegs, connectParts, LEG_MODES } from './cycles-structure.js';
 import { checkLayer, PART_RULES } from './cycles-parts.js';
 import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
-import { applyLayout, LAYOUTS } from './cycles-layouts.js';
+import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
 export { LEG_MODES, ANCHOR_MODES, LAYOUTS };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
@@ -194,7 +194,9 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     // 1. a candidate: lenses, layout / poles, rescue - cheap, scored on the front view
     const build = (k) => {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
-        const given = baseOpts.anchors || (spread && spread.min ? spreadAnchors(seed, ws.width, ws.height, spread.min) : null);
+        const given = baseOpts.anchors
+            || (style.layout === 'hub' ? hubAnchors(seed, ws.width, ws.height) : null)       // anchors on one circle
+            || (spread && spread.min ? spreadAnchors(seed, ws.width, ws.height, spread.min) : null);
         // retries past the first round vary every choice (e.g. Telescope's strategy)
         const lo = layerOpts(style, lc, k < n ? baseOpts.seed : seed);
         const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo });

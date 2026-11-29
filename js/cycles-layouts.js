@@ -23,6 +23,7 @@ export const LAYOUTS = {
     constellation: { name: 'Constellation (groups + empty space)' },
     orbit:         { name: 'Orbit (big lens + satellites)' },
     simple:        { name: 'Simple (2-3 large lenses per layer, no small ones)' },
+    hub:           { name: 'Hub (one big lens touches all 3 anchors)' },
     mix:           { name: 'Mix (a different layout per layer)' },
 };
 const KINDS = ['drift', 'constellation', 'orbit'];
@@ -217,7 +218,55 @@ function simple(b) {
     return b.rings.length <= 3;
 }
 
-const BUILD = { drift, constellation, orbit, simple };
+// Hub (Mark, 2026-11-29): one large central lens tangent to all three anchors.
+// Three points lie on exactly one circle, so the anchors are placed on a circle
+// first (hubAnchors) and the hub lens fills it: center = circumcenter,
+// radius = circumradius - anchor radius. Works with any anchors (circumcircle),
+// but only fits when the anchors were made for it.
+export function hubAnchors(seed, width, height) {
+    const r = rng(seed ^ 0x68E31DA4);
+    const k = width / 250, G = height / 2;
+    for (let t = 0; t < 400; t++) {
+        const R = (45 + r() * (k >= 0.9 ? 55 : 40)) * k;              // hub lens radius
+        const C = R + aR;                                                // anchor circle
+        const cx = (r() * 2 - 1) * (width / 2 - C - 4);
+        const cy = -height / 2 + C + 4 + r() * Math.max(0, (G - 14) - (-height / 2 + C + 4) - C);
+        if (cy + R > G - 14) continue;                                   // room for legs under it
+        const a0 = r() * Math.PI * 2, gaps = [0.6 + r(), 0.6 + r(), 0.6 + r()];
+        const sum = gaps.reduce((a, b) => a + b, 0);
+        let th = a0;
+        const pts = gaps.map(g => { const p = { x: cx + Math.cos(th) * C, y: cy + Math.sin(th) * C, radius: 3.18 }; th += (g / sum) * Math.PI * 2; return p; });
+        const minGap = Math.min(...gaps) / sum * 360;
+        if (minGap < 70) continue;                                       // wide: at least 70 degrees apart
+        if (pts.some(p => Math.abs(p.x) > width / 2 - 8 || p.y < -height / 2 + 8 || p.y > G - 20)) continue;
+        return pts;
+    }
+    return null;
+}
+function circumcircle(A) {
+    const [a, b, c] = A;
+    const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    if (Math.abs(d) < 1e-9) return null;
+    const ux = ((a.x ** 2 + a.y ** 2) * (b.y - c.y) + (b.x ** 2 + b.y ** 2) * (c.y - a.y) + (c.x ** 2 + c.y ** 2) * (a.y - b.y)) / d;
+    const uy = ((a.x ** 2 + a.y ** 2) * (c.x - b.x) + (b.x ** 2 + b.y ** 2) * (a.x - c.x) + (c.x ** 2 + c.y ** 2) * (b.x - a.x)) / d;
+    return { x: ux, y: uy, r: Math.hypot(a.x - ux, a.y - uy) };
+}
+function hub(b) {
+    const cc = circumcircle(b.anchors);
+    if (!cc || cc.r - aR < 15) return false;
+    const c = { x: cc.x, y: cc.y, radius: cc.r - aR };
+    // the hub lens touches the anchors by construction; fits() would reject the tangency
+    const { width: W, height: H, groundY: G } = b;
+    if (c.x - c.radius < -W / 2 + 2 || c.x + c.radius > W / 2 - 2 || c.y - c.radius < -H / 2 + 2 || c.y + c.radius > G - 8) return false;
+    const hubIdx = b.add(c);
+    b.anchors.forEach((_, i) => b.attached.add(i));
+    // 0-2 large satellites tangent to the hub's outside
+    const k = b.width / 250, n = Math.floor(b.r() * 3);
+    for (let i = 0, t = 0; i < n && t < 40; t++) if (b.tangentToRing(hubIdx, b.between(22, 48) * k * b.scale, b.r() * Math.PI * 2) >= 0) i++;
+    return true;
+}
+
+const BUILD = { drift, constellation, orbit, simple, hub };
 
 /** One layer with a layout. Returns a layer snapshot or null. */
 export function buildLayoutLayer(engine, kind, o) {
@@ -234,9 +283,11 @@ export function buildLayoutLayer(engine, kind, o) {
 export function applyLayout(engine, s, layout, seed, opts = {}) {
     if (!LAYOUTS[layout] || layout === 'homebase') return s;
     const pick = rng(seed ^ 0x5BD1E995);
+    const hubLayer = Math.floor(rng(seed ^ 0x27D4EB2F)() * s.layers.length);
     s.layers.forEach((old, li) => {
         if ((opts.frozen || []).includes(li)) return;
-        const kind = layout === 'mix' ? KINDS[Math.floor(pick() * KINDS.length)] : layout;
+        const kind = layout === 'mix' ? KINDS[Math.floor(pick() * KINDS.length)]
+            : layout === 'hub' ? (li === hubLayer ? 'hub' : 'simple') : layout;
         let colors = [...new Set(old.rings.map(r => r.color))];
         if (!colors.length) colors = old.colorsHint || (engine.COLOR_PALETTES[old.palette] || {}).colors || ['#FAFF78', '#008CFF', '#FADCFF'];
         for (let t = 0; t < 30; t++) {
