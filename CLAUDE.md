@@ -102,7 +102,8 @@ No npm, no build tools. All dependencies loaded as ES6 module imports in HTML fi
 - `js/cycles-engine.js` is **generated** from `cycles-250mm.html` by `python3 tools/build_engine.py` (copies the generator code by marker comments, wraps it in `createCyclesEngine()`, swaps `Date.now()` seeds for a seeded stream). Re-run the script after changing the homebase generator; never edit the engine by hand.
 - `js/cycles-parts.js` is the single source of physical geometry (legs/arcs/bridges match homebase `exportSCAD()` exactly) and writes SCAD, SVG and JSON. The viewer and the SCAD export both use it.
 - STLs come from OpenSCAD, not the browser: the bundle's `render.sh` runs the CLI per layer (`-D LAYER=n -D PART="structure"|"washers"|"lenses"`). About 1 minute per layer with OpenSCAD 2021.01.
-- Layer 1 is the front; its anchor holes are capped (`FRONT_LAYER`). SCAD uses the homebase's y-down coordinates.
+- **Structure follows `CYCLES_RULES.md`.** The engine re-legs, then re-solves, any layer that fails `checkLayer()` in `cycles-parts.js` (floating anchor or lens, piece without legs, frame on the ground, leg end in the air). No repairs or added parts - only the homebase's straight legs, curved legs and bridges. Curved legs that don't fit fall back to straight; Vogel Spiral / Force Physics lenses are nudged into tangency first.
+- Layer gap 33.34 mm = (3in rod - 3 x 3.175 mm anchors) / 2; rods pass fully through, so no capped front holes. Lens = 0.2 mm film under a 1.5875 mm retaining ring. SCAD uses the homebase's y-down coordinates.
 
 ## Shelved / Experimental Files
 

@@ -17,8 +17,14 @@ export const DIMS = {
     legOffset: 0.6,
     anchorDiameter: 6.36,
     anchorHole: 2.8,
-    layerSpacing: 38.1,     // 1.5"
+    lensThickness: 0.2,     // lens film, rests in the back cut-out under the retaining ring
+    rodLength: 76.2,        // 3" printed square stock through all three anchors
+    minGroundGap: 1.0,      // lens frames never touch the ground
 };
+// Open space between layers so the 3" rod passes fully through 3 anchors:
+// (76.2 - 3 x 3.175) / 2 = 33.34 mm; layer pitch = gap + frame = 36.51 mm
+DIMS.layerGap = (DIMS.rodLength - 3 * DIMS.frameHeight) / 2;
+DIMS.layerPitch = DIMS.layerGap + DIMS.frameHeight;
 
 export const COLOR_NAMES = {
     '#F4E8A0': 'Yellow', '#E8C5A0': 'Orange', '#E8C4D5': 'Pink', '#A0B0E8': 'Blue',
@@ -172,13 +178,6 @@ export function layerGeometry(layer, groundY) {
         }
     });
 
-    // Structural repairs: straight vertical struts added by repairSculpture()
-    (layer.struts || []).forEach((s, si) => {
-        const src = `S${si + 1}:${s.why}`;
-        if (s.dir === 'h') legs.push({ x0: s.x0, y0: s.y - half, w: s.x1 - s.x0, h: D.legWidth, src, horiz: true });
-        else leg(s.x, s.y0, s.y1 - s.y0, src);
-    });
-
     return {
         frames: rings.map(r => ({ x: r.x, y: r.y, r: r.radius, color: r.color })),
         legs,
@@ -198,7 +197,7 @@ function bridgePoint(lens, pos) {
  * difference() with every lens hole (r - 2.4). Used by the viewer only.
  */
 export function clipLegToHoles(legBox, frames) {
-    // Works along the long axis: y for vertical legs, x for horizontal struts.
+    // Works along the long axis (all Cycles legs are vertical; horiz kept for completeness).
     const horiz = !!legBox.horiz;
     const line = horiz ? legBox.y0 + legBox.h / 2 : legBox.x0 + legBox.w / 2;
     let pieces = horiz ? [[legBox.x0, legBox.x0 + legBox.w]] : [[legBox.y0, legBox.y0 + legBox.h]];
@@ -242,7 +241,7 @@ export function sculptureToJSON(s, settings = {}) {
         seed: s.seed,
         workspace: { name: s.workspace, width: s.width, height: s.height, groundY: s.groundY },
         lensScale: s.lensScale,
-        layerSpacing: settings.layerSpacing || DIMS.layerSpacing,
+        layerGap: settings.layerGap ?? DIMS.layerGap,
         dimensions: DIMS,
         anchors: anchorsOf(s),
         layers: s.layers.map((l, i) => ({
@@ -254,7 +253,6 @@ export function sculptureToJSON(s, settings = {}) {
             legSeed: l.legSeed,
             frames: framesOf(l),
             bridges: l.bridges,
-            struts: l.struts || [],
         })),
     };
 }
@@ -288,7 +286,6 @@ export function sculptureFromJSON(data) {
             rings: (l.frames || []).map(toRing),
             // homebase single-layer files keep bridges at the top level
             bridges: l.bridges || (i === 0 && data.bridges) || [],
-            struts: l.struts || [],
         })),
     };
 }
@@ -304,8 +301,6 @@ export function layerToHomebaseJSON(s, i) {
             seed: s.seed, lensSeed: l.lensSeed, legSeed: l.legSeed,
             strategy: l.strategy, legStrategy: l.legStrategy, palette: l.palette,
             workspace: s.workspace, source: 'cycles-3d.html', layer: i + 1,
-            // the 2D builder has no struts; they are listed here so they aren't lost
-            struts: l.struts || [],
             timestamp: new Date().toISOString(),
         },
     };
@@ -324,7 +319,7 @@ const f3 = (n) => (Math.abs(n) < 5e-4 ? 0 : n).toFixed(3);
  */
 export function sculptureToSCAD(s, settings = {}) {
     const D = DIMS;
-    const spacing = settings.layerSpacing || D.layerSpacing;
+    const gap = settings.layerGap ?? D.layerGap;
     const n = s.layers.length;
     const frameColors = settings.frameColors || [];
     let o = '';
@@ -340,9 +335,10 @@ ${s.layers.map((l, i) => `//   Layer ${i + 1}: ${l.strategy} / ${l.legStrategy} 
 
 LAYER = 0;            // 0 = assembled preview, 1..${n} = single layer for printing
 PART = "structure";   // "structure" | "washers" | "lenses" (2D lens outlines - export as SVG/DXF)
-FRONT_LAYER = 1;      // this layer's anchor holes are capped for a clean front face
-SHOW_LENSES = true;   // preview only: show tinted lenses in the assembled view
-LAYER_SPACING = ${spacing};
+FRONT_LAYER = 0;      // 0 = no capped anchor holes (the 3in rod passes fully through every layer)
+SHOW_LENSES = true;   // preview only: lenses + retaining rings in the assembled view
+LAYER_GAP = ${gap.toFixed(4)};      // open space between layers: (76.2 - 3 x 3.175) / 2 for a 3in rod
+
 
 // Physical constants (mm) - same as cycles-250mm.html
 frame_height = ${D.frameHeight};
@@ -351,6 +347,8 @@ leg_width = ${D.legWidth};
 anchor_diameter = ${D.anchorDiameter};
 anchor_hole_size = ${D.anchorHole};
 overlap = 0.1;
+lens_thickness = ${D.lensThickness};   // lens film in the back cut-out
+LAYER_SPACING = LAYER_GAP + frame_height;   // layer pitch
 $fn = 80;
 
 if (LAYER == 0) {
@@ -391,8 +389,13 @@ module layer_structure(i) {
 
 module leg_box(x0, y0, w, h) { translate([x0, y0, 0]) cube([w, h, frame_height]); }
 module u_arc(cx, cy, r) {
-    translate([cx, cy, 0]) rotate_extrude(angle = 180)
-        translate([r - leg_width / 2, 0, 0]) square([leg_width, frame_height]);
+    if (r > leg_width / 2 + 0.01) {
+        translate([cx, cy, 0]) rotate_extrude(angle = 180)
+            translate([r - leg_width / 2, 0, 0]) square([leg_width, frame_height]);
+    } else {
+        // the two drops (nearly) coincide: close the bottom with a solid foot
+        translate([cx - r - leg_width / 2, cy, 0]) cube([2 * r + leg_width, r + leg_width / 2, frame_height]);
+    }
 }
 
 function frame_color(i) = ${scadSelect(frameColors.slice(0, n).map((c, i) => `"${c || '#EDEAE3'}"`), '"#EDEAE3"')};
@@ -405,8 +408,9 @@ module anchor_holes(front) {
 ${s.anchors.map(a => `    translate([${f3(a.x - D.anchorHole / 2)}, ${f3(a.y - D.anchorHole / 2)}, front ? 0.4 : -0.5]) cube([anchor_hole_size, anchor_hole_size, frame_height + 2]);`).join('\n')}
 }
 module anchor_rods() {
+    // 3in square stock, fully through every anchor: length = (layers-1) x pitch + frame
     rod = anchor_hole_size - 0.2;
-${s.anchors.map(a => `    translate([${f3(a.x - D.anchorHole / 2 + 0.1)}, ${f3(a.y - D.anchorHole / 2 + 0.1)}, 0.4]) cube([rod, rod, ${n - 1} * LAYER_SPACING + frame_height - 0.4]);`).join('\n')}
+${s.anchors.map(a => `    translate([${f3(a.x - D.anchorHole / 2 + 0.1)}, ${f3(a.y - D.anchorHole / 2 + 0.1)}, 0]) cube([rod, rod, ${n - 1} * LAYER_SPACING + frame_height]);`).join('\n')}
 }
 `;
 
@@ -429,7 +433,7 @@ ${s.anchors.map(a => `    translate([${f3(a.x - D.anchorHole / 2 + 0.1)}, ${f3(a
             return `    translate([${f3(f.x)}, ${f3(f.y)}, 0]) difference() { cylinder(r = ${f3(ro)}, h = ${D.channelDepth}); translate([0, 0, -0.5]) cylinder(r = ${f3(ri)}, h = ${D.channelDepth + 1}); }`;
         }).join('\n')}\n}\n`;
         o += `module ${L}_lenses() {\n${g.frames.map((f, k) => `    translate([${f3(f.x)}, ${f3(f.y)}]) circle(r = ${f3(f.r - D.channelInset)}); // lens ${k + 1} ${colorName(f.color)}`).join('\n')}\n}\n`;
-        o += `module ${L}_lens_preview() {\n${g.frames.map(f => `    color("${f.color}", 0.55) translate([${f3(f.x)}, ${f3(f.y)}, channel_depth]) cylinder(r = ${f3(f.r - D.channelInset - 0.05)}, h = 1);`).join('\n')}\n}\n`;
+        o += `module ${L}_lens_preview() {\n${g.frames.map(f => `    color("${f.color}", 0.55) translate([${f3(f.x)}, ${f3(f.y)}, channel_depth]) cylinder(r = ${f3(f.r - D.channelInset - 0.05)}, h = lens_thickness);`).join('\n')}\n    color(frame_color(${li + 1})) translate([0, 0, channel_depth + lens_thickness]) ${L}_washers();\n}\n`;
     });
     o += '\n// END\n';
     return o;
@@ -703,25 +707,11 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
     });
     const components = [...byRoot.values()];
 
-    // Multi-layer sculptures: each layer is a 3 mm plate that can't stand alone, so
-    // every piece must hang on an anchor rod, and a rod counts once a piece on it
-    // reaches the ground in some layer (opts.supportedAnchors, from analyzeSculpture).
-    // Single-layer: a piece just has to reach the ground or an anchor.
-    const supportedAnchors = opts.supportedAnchors || new Set();
-    const multi = opts.multiLayer !== false;
-    const floatingRings = [];
+    // an anchor disc fused to nothing but (maybe) other anchor discs
     const looseAnchors = [];
     components.forEach(c => {
-        c.supported = multi
-            ? c.anchors.some(a => supportedAnchors.has(a))
-            : (c.grounded || c.anchored);
-        c.freeStanding = c.grounded && !c.anchored;   // stands on the floor but on no rod
-        if (c.rings.length && !c.supported) floatingRings.push(...c.rings);
         if (c.anchors.length && !c.rings.length && c.pieces === c.anchors.length) looseAnchors.push(...c.anchors);
     });
-    const floatingGroups = components
-        .filter(c => c.rings.length && !c.supported)
-        .map(c => ({ rings: c.rings.slice(), anchors: c.anchors.slice(), grounded: c.grounded }));
 
     // dangling ends: a leg end that is not on ground and touches nothing else at that end
     const danglingLegs = [];
@@ -735,191 +725,50 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         }
     });
 
+    return { components, looseAnchors, danglingLegs };
+}
+
+/**
+ * The structure rules (CYCLES_RULES.md section 7). A layer passes when:
+ *  - it has lenses, and no lens frame comes within minGroundGap of the ground
+ *  - every anchor disc is attached (tangent to a frame, or a leg/U/bridge runs through it)
+ *  - every piece holds at least one anchor (no floating lenses)
+ *  - every piece reaches the ground through its own legs, Us or bridges
+ *  - no leg ends in the air (a leg must start on a frame and end on the ground/in a U)
+ * Returns { ok, reasons[], floatingRings, unheldRings, looseAnchors, danglingLegs, lowRings, pieces }
+ */
+export function checkLayer(layer, anchors, groundY) {
+    const reasons = [];
+    const empty = { floatingRings: [], unheldRings: [], looseAnchors: [], danglingLegs: [], lowRings: [], pieces: 0 };
+    if (!layer.rings || !layer.rings.length) return { ok: false, reasons: ['empty layer'], ...empty };
+
+    const lowRings = [];
+    layer.rings.forEach((r, i) => { if (r.y + r.radius > groundY - DIMS.minGroundGap) lowRings.push(i); });
+    const a = analyzeLayer(layer, anchors, groundY, { multiLayer: false, framesGround: false });
+    const pieces = a.components.filter(c => c.rings.length);
+    const floatingRings = pieces.filter(c => !c.anchors.length).flatMap(c => c.rings);
+    const unheldRings = pieces.filter(c => !c.grounded).flatMap(c => c.rings);
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+    if (lowRings.length) reasons.push(`${plural(lowRings.length, 'frame')} on the ground`);
+    if (a.looseAnchors.length) reasons.push(`${plural(a.looseAnchors.length, 'floating anchor')}`);
+    if (floatingRings.length) reasons.push(`${plural(floatingRings.length, 'floating lens')}`.replace('lenss', 'lenses'));
+    if (unheldRings.length) reasons.push(`${plural(pieces.filter(c => !c.grounded).length, 'piece')} without legs`);
+    if (a.danglingLegs.length) reasons.push(`${plural(a.danglingLegs.length, 'leg end')} in the air`);
+
     return {
-        components,
-        floatingRings: [...new Set(floatingRings)].sort((a, b) => a - b),
-        floatingGroups,
-        looseAnchors,
-        danglingLegs,
-        ok: floatingRings.length === 0 && danglingLegs.length === 0,
+        ok: reasons.length === 0,
+        reasons,
+        floatingRings: [...new Set(floatingRings)],
+        unheldRings: [...new Set(unheldRings)],
+        looseAnchors: a.looseAnchors,
+        danglingLegs: a.danglingLegs,
+        lowRings,
+        pieces: pieces.length,
     };
 }
 
-/**
- * Whole-sculpture check. Anchor rods tie the layers together: an anchor is
- * "supported" when, in any layer, it is fused to a group that reaches the ground.
- * Groups holding a supported anchor count as supported in every layer.
- * opts.requireAllAnchors: every anchor must be fused into every layer.
- */
-export function analyzeSculpture(s, opts = {}) {
-    const multiLayer = s.layers.length > 1;
-    let supported = new Set();
-    let layers;
-    for (let pass = 0; pass < 8; pass++) {
-        layers = s.layers.map(l => analyzeLayer(l, s.anchors, s.groundY, { supportedAnchors: supported, multiLayer }));
-        const next = new Set(supported);
-        layers.forEach(r => r.components.forEach(c => {
-            if (c.grounded || c.anchors.some(a => supported.has(a))) c.anchors.forEach(a => next.add(a));
-        }));
-        if (next.size === supported.size) break;
-        supported = next;
-    }
-    const anchorUse = s.anchors.map((_, ai) => layers.map(r => !r.looseAnchors.includes(ai)));
-    const anchorsOK = !opts.requireAllAnchors || layers.every(r => r.looseAnchors.length === 0);
-    return {
-        layers,
-        anchorUse,                         // [anchor][layer] -> fused?
-        supportedAnchors: [...supported],
-        groundedRods: supported.size > 0,
-        ok: layers.every(r => r.ok) && anchorsOK && (!multiLayer || supported.size > 0),
-    };
-}
-
-/** Where a vertical line at x crosses each frame band: [[yTop, yBottom], ...] */
-function bandSpansAtX(x, frames) {
-    const spans = [];
-    for (const f of frames) {
-        const ro = f.r, ri = f.r - DIMS.frameWall, dx = Math.abs(x - f.x);
-        if (dx >= ro - 0.3) continue;   // need a real overlap, not a grazing touch
-        const so = Math.sqrt(ro * ro - dx * dx);
-        if (dx < ri) {
-            const si = Math.sqrt(ri * ri - dx * dx);
-            spans.push([f.y - so, f.y - si], [f.y + si, f.y + so]);
-        } else {
-            spans.push([f.y - so, f.y + so]);
-        }
-    }
-    return spans;
-}
-
-/**
- * Add the minimum straight struts needed so the sculpture stands and the rods do work.
- *  - every group of lenses that is neither grounded nor on a supported rod gets a
- *    strut from its lowest lens straight down (to the next frame below, or the ground)
- *  - with tieAnchors, every anchor disc that touches nothing in a layer gets a short
- *    strut to the nearest frame above/below it (or down to the ground)
- * Returns a new sculpture; struts live in layer.struts and appear in the 3D view and SCAD.
- */
-export function repairSculpture(s, opts = {}) {
-    const tieAnchors = opts.tieAnchors !== false;
-    const out = JSON.parse(JSON.stringify(s));
-    out.layers.forEach(l => { l.struts = (l.struts || []).filter(st => !st.auto); });
-    const aR = DIMS.anchorDiameter / 2;
-    const G = out.groundY;
-    const multi = out.layers.length > 1;
-
-    for (let pass = 0; pass < 12; pass++) {
-        const res = analyzeSculpture(out, { requireAllAnchors: tieAnchors });
-        let added = 0;
-        res.layers.forEach((r, li) => {
-            const layer = out.layers[li];
-            const frames = layer.rings.map((q, k) => ({ x: q.x, y: q.y, r: q.radius, k }));
-            const push = (st) => { layer.struts.push({ ...st, auto: true }); added++; };
-
-            // 1. every anchor disc fused into this layer
-            if (tieAnchors) {
-                for (const ai of r.looseAnchors) {
-                    const a = out.anchors[ai];
-                    const hit = nearestVertical(a.x, a.y - aR + 0.3, a.y + aR - 0.3, frames, () => true);
-                    if (hit) push({ x: a.x, y0: Math.min(hit.from, hit.to), y1: Math.max(hit.from, hit.to), why: `anchor${ai + 1}` });
-                    else push({ x: a.x, y0: a.y, y1: G + 0.1, why: `anchor${ai + 1}` });
-                }
-                if (r.looseAnchors.length) return;   // re-analyse before tying lenses
-            }
-
-            // 2. every unsupported group gets tied to a rod-holding piece (or the ground)
-            const ringComp = new Map();
-            r.components.forEach((c, ci) => c.rings.forEach(k => ringComp.set(k, ci)));
-            for (const grp of r.floatingGroups) {
-                const mine = new Set(grp.rings);
-                let best = null;
-                if (multi && !grp.anchors.length) {
-                    // shortest vertical strut from one of my frames to a frame (or anchor
-                    // disc) of a piece that holds an anchor
-                    const isTarget = (f) => {
-                        if (f.anchor !== undefined) return true;
-                        const c = r.components[ringComp.get(f.k)];
-                        return c && c.anchors.length > 0 && !mine.has(f.k);
-                    };
-                    const targets = frames.concat(out.anchors.map((a, ai) => ({ x: a.x, y: a.y, r: aR, disc: true, anchor: ai })));
-                    const others = targets.filter(t => t.anchor !== undefined || !mine.has(t.k));
-                    const swapped = others.map(t => ({ ...t, x: t.y, y: t.x }));
-                    // prefer a rod-holding piece; otherwise merge with the nearest other
-                    // group (fewer groups each pass until one reaches a rod)
-                    for (const accept of [isTarget, () => true]) {
-                        for (const k of grp.rings) {
-                            const f = frames[k];
-                            const span = Math.max(0, f.r - 1.0);
-                            for (let dx = -span; dx <= span + 1e-6; dx += Math.max(1, span / 12)) {
-                                const x = f.x + dx;
-                                const so = Math.sqrt(Math.max(0, f.r * f.r - dx * dx));
-                                const hit = nearestVertical(x, f.y - so + 0.8, f.y + so - 0.8, others, accept);
-                                if (hit && (!best || hit.len < best.len)) best = { ...hit, x };
-                            }
-                            // horizontal ties (for lenses out at the sides); vertical
-                            // stays preferred unless horizontal is much shorter
-                            for (let dy = -span; dy <= span + 1e-6; dy += Math.max(1, span / 12)) {
-                                const y = f.y + dy;
-                                const so = Math.sqrt(Math.max(0, f.r * f.r - dy * dy));
-                                const hit = nearestVertical(y, f.x - so + 0.8, f.x + so - 0.8, swapped, accept);
-                                if (hit && (!best || hit.len * 1.5 < best.len)) best = { ...hit, y, dir: 'h' };
-                            }
-                        }
-                        if (best) break;
-                    }
-                }
-                if (best && best.dir === 'h') {
-                    push({ dir: 'h', y: best.y, x0: Math.min(best.from, best.to), x1: Math.max(best.from, best.to), why: `tie:lens${grp.rings[0] + 1}` });
-                } else if (best) {
-                    push({ x: best.x, y0: Math.min(best.from, best.to), y1: Math.max(best.from, best.to), why: `tie:lens${grp.rings[0] + 1}` });
-                } else if (!grp.grounded) {
-                    // nothing to tie to: strut from the lowest lens down to the next frame or the ground
-                    const ri = grp.rings.reduce((bst, k) => (layer.rings[k].y + layer.rings[k].radius > layer.rings[bst].y + layer.rings[bst].radius ? k : bst), grp.rings[0]);
-                    const ring = layer.rings[ri];
-                    const yStart = ring.y + ring.radius - 0.8;
-                    const below = bandSpansAtX(ring.x, frames.filter(f => !mine.has(f.k))).filter(([t]) => t > yStart).sort((p, q) => p[0] - q[0])[0];
-                    push({ x: ring.x, y0: yStart, y1: below ? below[0] + 0.8 : G + 0.1, why: `lens${ri + 1}` });
-                }
-            }
-        });
-        if (!added) break;
-    }
-    out.repaired = out.layers.reduce((n, l) => n + l.struts.length, 0);
-    return out;
-}
-
-/**
- * From the vertical extent [yTop, yBot] of something at x, find the closest piece of
- * material straight up or down. Only the FIRST material hit counts (a strut can't pass
- * through a frame - it would fuse there, or be cut by the lens opening).
- * Returns { from, to, len } for a strut overlapping both ends by 0.8 mm, or null if the
- * first hit isn't accepted by isTarget.
- */
-function nearestVertical(x, yTop, yBot, things, isTarget) {
-    let best = null;
-    const consider = (dir) => {
-        let first = null;
-        for (const t of things) {
-            for (const [a, b] of spansOf(x, t)) {
-                if (dir > 0 && a > yBot - 0.01) { if (!first || a < first.y) first = { y: a, t }; }
-                if (dir < 0 && b < yTop + 0.01) { if (!first || b > first.y) first = { y: b, t }; }
-            }
-        }
-        if (!first || !isTarget(first.t)) return;
-        const len = dir > 0 ? first.y - yBot : yTop - first.y;
-        const cand = dir > 0 ? { from: yBot - 0.8, to: first.y + 0.8, len } : { from: yTop + 0.8, to: first.y - 0.8, len };
-        if (!best || len < best.len) best = cand;
-    };
-    consider(1); consider(-1);
-    return best;
-}
-
-function spansOf(x, t) {
-    if (t.disc) {
-        const dx = Math.abs(x - t.x);
-        if (dx >= t.r - 0.3) return [];
-        const h = Math.sqrt(t.r * t.r - dx * dx);
-        return [[t.y - h, t.y + h]];
-    }
-    return bandSpansAtX(x, [t]);
+export function checkSculpture(s) {
+    const layers = s.layers.map(l => checkLayer(l, s.anchors, s.groundY));
+    return { layers, ok: layers.every(r => r.ok) };
 }

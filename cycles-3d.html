@@ -152,10 +152,8 @@
 
     <div class="section">
         <div class="section-title">Structure</div>
-        <label class="check"><input type="checkbox" id="repair" checked> Auto-repair: add struts so it stands</label>
-        <label class="check"><input type="checkbox" id="tieAnchors" checked> Tie every anchor rod into every layer</label>
-        <label class="check"><input type="checkbox" id="highlight"> Highlight (H): <span style="color:#ff6b6b">problems</span> · <span style="color:#5aa9ff">added struts</span></label>
-        <div class="help">Each layer is checked as one printed piece: frames that touch are fused, legs and arcs join what they cross, and anchor rods tie layers together. A lens group must reach the ground or hang on a rod that does.</div>
+        <label class="check"><input type="checkbox" id="highlight"> Highlight problems in red (H)</label>
+        <div class="help">Every layer follows CYCLES_RULES.md: each anchor is attached (tangent to a frame or crossed by a leg), every lens connects to an anchor, every piece stands on its own legs and bridges, no frame touches the ground, no leg ends in the air. Layers that break a rule are re-legged, then re-rolled.</div>
     </div>
 
     <div class="section">
@@ -186,11 +184,12 @@
         </div>
         <div class="row">
             <label>Layer gap</label>
-            <input class="grow" type="number" id="layerSpacing" min="5" max="150" step="0.1" value="38.1">
+            <input class="grow" type="number" id="layerGap" min="5" max="150" step="0.01" value="33.34" title="Open space between layers. 33.34 mm = a 3in rod through three 3.175 mm anchors">
             <span class="val">mm</span>
         </div>
         <label class="check"><input type="checkbox" id="showLenses" checked> Lenses</label>
-        <label class="check"><input type="checkbox" id="showRods" checked> Connector rods</label>
+        <label class="check"><input type="checkbox" id="showRods" checked> 3" rods</label>
+        <label class="check"><input type="checkbox" id="showRings" checked> Retaining rings</label>
         <label class="check"><input type="checkbox" id="showFloor" checked> Floor + shadow</label>
         <label class="check"><input type="checkbox" id="turntable"> Turntable</label>
         <label class="check"><input type="checkbox" id="darkBg"> Dark background</label>
@@ -255,12 +254,12 @@ const state = {
     legStrategies: [null, null, null],
     palettes: [null, null, null],
     locked: [false, false, false],
-    repair: true, tieAnchors: true, highlight: false,
+    highlight: false, showRings: true,
     lensLook: 'glass',
     frameScheme: 'bone',
     frameColors: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
     explode: 1,
-    layerSpacing: D.layerSpacing,
+    layerGap: D.layerGap,
     showLenses: true, showRods: true, showFloor: true,
     turntable: false, darkBg: false,
     auto: false, autoSecs: 4,
@@ -272,9 +271,8 @@ const FRAME_SCHEMES = {
     white: ['#FAFAF8', '#FAFAF8', '#FAFAF8'],
 };
 
-let sculpture = null;      // what is shown and exported (after structural repair)
-let rawSculpture = null;   // as generated / loaded
-let analysis = null;       // P.analyzeSculpture(sculpture)
+let sculpture = null;
+let analysis = null;       // P.checkSculpture(sculpture)
 const history = [];
 let historyIndex = -1;
 
@@ -372,22 +370,29 @@ function anchorGeo() {
 }
 const flat = (g) => (g.index ? g.toNonIndexed() : g);
 
-// Returns { normal, strut, problem } merged geometries. With highlighting off,
-// everything goes in `normal`. `analysis` comes from P.analyzeSculpture.
-function buildLayerStructure(layer, groundY, analysis, highlight) {
+// Returns { normal, problem } merged geometries. With highlighting off,
+// everything goes in `normal`. `check` comes from P.checkLayer.
+function buildLayerStructure(layer, groundY, check, highlight) {
     const g = P.layerGeometry(layer, groundY);
-    const bins = { normal: [], strut: [], problem: [] };
-    const floating = new Set(highlight && analysis ? analysis.floatingRings : []);
-    const loose = new Set(highlight && analysis ? analysis.looseAnchors : []);
+    const bins = { normal: [], problem: [] };
+    const bad = highlight && check ? [...check.floatingRings, ...check.unheldRings, ...check.lowRings] : [];
+    const floating = new Set(bad);
+    const loose = new Set(highlight && check ? check.looseAnchors : []);
     g.frames.forEach((f, k) => {
         const lower = annulusGeo(f.r, f.r - D.frameWall, D.channelDepth);
         lower.translate(f.x, f.y, 0);
         const upper = annulusGeo(f.r, f.r - D.channelInset, D.frameHeight - D.channelDepth);
         upper.translate(f.x, f.y, D.channelDepth);
         bins[floating.has(k) ? 'problem' : 'normal'].push(lower, upper);
+        if (state.showRings) {
+            // retaining ring: printed 1.5875 thick, sits on the 0.2 mm lens in the back cut-out
+            const ring = annulusGeo(f.r - D.channelInset - 0.05, f.r - D.frameWall, D.channelDepth);
+            ring.translate(f.x, f.y, D.channelDepth + D.lensThickness);
+            bins.normal.push(ring);
+        }
     });
     for (const leg of g.legs) {
-        const bin = highlight && leg.src.startsWith('S') ? 'strut' : 'normal';
+        const bin = 'normal';
         for (const [s, e] of P.clipLegToHoles(leg, g.frames)) {
             const b = leg.horiz
                 ? new THREE.BoxGeometry(e - s, leg.h, D.frameHeight)
@@ -407,8 +412,8 @@ function buildLayerStructure(layer, groundY, analysis, highlight) {
         geo.translate(a.x, a.y, 0);
         bins[loose.has(k) ? 'problem' : 'normal'].push(geo);
     });
-    if (highlight && analysis) {
-        for (const d of analysis.danglingLegs) {
+    if (highlight && check) {
+        for (const d of check.danglingLegs) {
             const s = new THREE.SphereGeometry(2.2, 16, 12);
             s.translate(d.x, d.y, D.frameHeight / 2);
             bins.problem.push(s);
@@ -421,13 +426,13 @@ function buildLayerStructure(layer, groundY, analysis, highlight) {
 
 function buildLayerLenses(layer) {
     const byColor = new Map();
-    const t = 1.5;
+    const t = D.lensThickness;   // 0.2 mm film on the ledge of the back cut-out
     for (const r of layer.rings) {
         const lr = r.radius - D.channelInset - 0.05;
         if (lr <= 0) continue;
         const geo = new THREE.CylinderGeometry(lr, lr, t, SEG, 1);
         geo.rotateX(Math.PI / 2);
-        geo.translate(r.x, r.y, D.channelDepth - t / 2 + 0.6);
+        geo.translate(r.x, r.y, D.channelDepth + t / 2);
         if (!byColor.has(r.color)) byColor.set(r.color, []);
         byColor.get(r.color).push(flat(geo));
     }
@@ -445,7 +450,7 @@ function lensMaterial(hex) {
     } else {
         m = new THREE.MeshPhysicalMaterial({
             color: c, metalness: 0, roughness: 0.06,
-            transmission: 1, thickness: 1.5, ior: 1.49,
+            transmission: 1, thickness: 0.6, ior: 1.49,
             attenuationColor: c, attenuationDistance: 2.2,
             specularIntensity: 0.6, side: THREE.DoubleSide,
         });
@@ -467,7 +472,8 @@ function disposeTree(obj) {
     obj.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.__cached) o.material.dispose?.(); });
 }
 
-function layerZ(i) { return -i * state.layerSpacing * state.explode; }
+const layerPitch = () => state.layerGap + D.frameHeight;
+function layerZ(i) { return -i * layerPitch() * state.explode; }
 
 function buildScene() {
     // tear down
@@ -494,7 +500,6 @@ function buildScene() {
             g.add(mesh);
         };
         addMesh(geos.normal, frameMaterial(state.frameColors[i] || '#EDEAE3'), 'structure');
-        addMesh(geos.strut, new THREE.MeshStandardMaterial({ color: 0x1f8fff, roughness: 0.4, emissive: 0x0a3a77 }), 'struts');
         addMesh(geos.problem, new THREE.MeshStandardMaterial({ color: 0xff2a2a, roughness: 0.4, emissive: 0x660000 }), 'problems');
         const lensGroup = new THREE.Group();
         lensGroup.name = 'lenses';
@@ -518,12 +523,12 @@ function buildRods() {
     rodGroup = new THREE.Group();
     const n = sculpture.layers.length;
     const zFront = 0, zBack = layerZ(n - 1) - D.frameHeight;
-    const len = Math.max(D.frameHeight, zFront - zBack - 0.4);
+    const len = Math.max(D.frameHeight, zFront - zBack);   // 76.2 mm (3") for 3 layers at the default gap
     const side = D.anchorHole - 0.2;
     const mat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.4, metalness: 0.2 });
     for (const a of sculpture.anchors) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(side, side, len), mat);
-        m.position.set(a.x, -a.y, zFront - 0.4 - len / 2);
+        m.position.set(a.x, -a.y, zFront - len / 2);
         m.castShadow = true;
         rodGroup.add(m);
     }
@@ -540,7 +545,7 @@ function updateExplode() {
 function frameCamera(mode = 'angle') {
     if (!sculpture) return;
     const n = sculpture.layers.length;
-    const depth = (n - 1) * state.layerSpacing * state.explode;
+    const depth = (n - 1) * layerPitch() * state.explode;
     const target = new THREE.Vector3(0, 0, -depth / 2);
     const size = Math.max(sculpture.width, sculpture.height);
     const dist = size * 2.25 + depth * 0.6;
@@ -561,7 +566,7 @@ function paletteChoices() {
 }
 
 function generate(seed, { pushHistory = true } = {}) {
-    const prev = rawSculpture;
+    const prev = sculpture;
     const anyLocked = prev && state.locked.slice(0, state.layerCount).some(Boolean) && prev.layers.length === state.layerCount && prev.workspace === state.workspace;
     const t0 = performance.now();
     const s = engine.generateSculpture({
@@ -573,6 +578,7 @@ function generate(seed, { pushHistory = true } = {}) {
         legStrategies: state.legStrategies,
         palettes: paletteChoices(),
         anchors: anyLocked ? prev.anchors : undefined,
+        accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
     });
     if (anyLocked) {
         state.locked.forEach((lk, i) => { if (lk && i < s.layers.length) s.layers[i] = JSON.parse(JSON.stringify(prev.layers[i])); });
@@ -582,16 +588,10 @@ function generate(seed, { pushHistory = true } = {}) {
     setSculpture(s, { pushHistory });
 }
 
-function applyStructure() {
-    if (!rawSculpture) return;
-    sculpture = state.repair ? P.repairSculpture(rawSculpture, { tieAnchors: state.tieAnchors }) : rawSculpture;
-    analysis = P.analyzeSculpture(sculpture, { requireAllAnchors: state.tieAnchors });
-}
-
 function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     const firstTime = !sculpture;
-    rawSculpture = s;
-    applyStructure();
+    sculpture = s;
+    analysis = P.checkSculpture(s);
     state.seed = s.seed;
     if (pushHistory) {
         history.splice(historyIndex + 1);
@@ -659,17 +659,13 @@ function swatches(layer) {
 }
 
 function structureLine(i) {
-    const a = analysis?.layers[i];
-    if (!a) return '';
+    const c = analysis?.layers[i];
     const l = sculpture.layers[i];
-    const rods = sculpture.anchors.length - a.looseAnchors.length;
-    const struts = (l.struts || []).length;
-    const issues = [];
-    if (a.floatingRings.length) issues.push(`${a.floatingRings.length} floating lens${a.floatingRings.length > 1 ? 'es' : ''}`);
-    if (a.danglingLegs.length) issues.push(`${a.danglingLegs.length} dangling leg end${a.danglingLegs.length > 1 ? 's' : ''}`);
-    if (state.tieAnchors && a.looseAnchors.length) issues.push(`${a.looseAnchors.length} loose anchor${a.looseAnchors.length > 1 ? 's' : ''}`);
-    const head = issues.length ? `<span style="color:#ff6b6b">⚠ ${issues.join(', ')}</span>` : `<span style="color:#7bd88f">✓ stands</span>`;
-    return `${head} · rods ${rods}/${sculpture.anchors.length}${struts ? ` · <span style="color:#5aa9ff">+${struts} strut${struts > 1 ? 's' : ''}</span>` : ''}`;
+    if (!c) return '';
+    const tries = l.attempts > 1 ? ` · ${l.attempts} tries` : '';
+    return c.ok
+        ? `<span style="color:#7bd88f">✓ passes the rules</span>${tries}`
+        : `<span style="color:#ff6b6b">⚠ ${c.reasons.join(', ')}</span>${tries}`;
 }
 
 function updateInfo() {
@@ -693,8 +689,8 @@ function updateInfo() {
         `seed ${sculpture.seed}${sculpture.lockedFrom ? ' (+ locked layers)' : ''}<br>` +
         `${sculpture.width}×${sculpture.height}mm · lens ${Math.round(sculpture.lensScale * 100)}% · ${total} lenses<br>` +
         `${historyIndex + 1}/${history.length} in history<br>` +
-        (analysis.ok ? 'structure ✓' : '<span style="color:#d33">structure ⚠ - see layer cards</span>') +
-        (sculpture.repaired ? ` · ${sculpture.repaired} strut${sculpture.repaired > 1 ? 's' : ''} added` : '');
+        (analysis.ok ? 'structure ✓ every rule' : '<span style="color:#d33">structure ⚠ see layer cards</span>') +
+        ` · gap ${state.layerGap.toFixed(2)}mm · rod ${((sculpture.layers.length - 1) * layerPitch() + D.frameHeight).toFixed(1)}mm`;
     $('btnBack').disabled = historyIndex <= 0;
     $('btnFwd').disabled = historyIndex >= history.length - 1;
 }
@@ -733,7 +729,7 @@ function snapshotPNG(size = 180) {
 function addFavorite() {
     if (!sculpture) return;
     const favs = safeStorage.get(FAV_KEY, []);
-    favs.unshift({ seed: sculpture.seed, thumb: snapshotPNG(), json: P.sculptureToJSON(sculpture, { layerSpacing: state.layerSpacing }), saved: Date.now() });
+    favs.unshift({ seed: sculpture.seed, thumb: snapshotPNG(), json: P.sculptureToJSON(sculpture, { layerGap: state.layerGap }), saved: Date.now() });
     if (favs.length > 48) favs.length = 48;
     if (!safeStorage.set(FAV_KEY, favs)) { toast('Could not save (browser storage blocked or full)'); return; }
     renderFavs();
@@ -774,7 +770,7 @@ function pngBlob() {
     renderer.render(scene, camera);
     return new Promise(res => renderer.domElement.toBlob(res, 'image/png'));
 }
-const exportSettings = () => ({ layerSpacing: state.layerSpacing, frameColors: state.frameColors.slice(0, sculpture.layers.length) });
+const exportSettings = () => ({ layerGap: state.layerGap, frameColors: state.frameColors.slice(0, sculpture.layers.length) });
 
 function addSVGs(folder) {
     folder.file(`${baseName()}_lens_reference.svg`, P.lensReferenceSVG(sculpture));
@@ -806,11 +802,10 @@ function readme() {
     return `Cycles 3D fabrication bundle - seed ${sculpture.seed}
 ${sculpture.layers.map((l, i) => `Layer ${i + 1}${i === 0 ? ' (front)' : ''}: ${l.strategy} / ${l.legStrategy} / ${l.palette} - ${l.rings.length} lenses`).join('\n')}
 
-STRUCTURE
-${sculpture.layers.map((l, i) => { const a = analysis.layers[i]; const pieces = a.components.filter(c => c.rings.length).length; return `  Layer ${i + 1}: ${a.ok ? 'OK' : 'CHECK'} - prints as ${pieces} piece${pieces > 1 ? 's' : ''}, ${sculpture.anchors.length - a.looseAnchors.length}/${sculpture.anchors.length} rods tied in, ${(l.struts || []).length} added strut(s)${a.floatingRings.length ? `, ${a.floatingRings.length} floating lens(es)` : ''}${a.danglingLegs.length ? `, ${a.danglingLegs.length} weak leg joint(s)` : ''}`; }).join('\n')}
-  Every piece of every layer hangs on an anchor rod; the rods reach the ground through at least one layer.
-  Added struts are in the SCAD/STL (commented "S#: ...") and in the JSON. The homebase layer JSONs
-  can't hold struts - they are listed under metadata.struts.
+STRUCTURE (CYCLES_RULES.md)
+${sculpture.layers.map((l, i) => { const c = analysis.layers[i]; return `  Layer ${i + 1}: ${c.ok ? 'passes every rule' : 'CHECK - ' + c.reasons.join(', ')} - prints as ${c.pieces} piece${c.pieces === 1 ? '' : 's'}`; }).join('\n')}
+  Layer gap ${state.layerGap.toFixed(2)} mm open space; 3in (76.2 mm) square rods pass fully through all anchors.
+  Lenses are 0.2 mm film in the back cut-out, held by the retaining rings (washers STL).
 
 STL FILES
   Terminal:  cd into this folder, then run:  bash render.sh
@@ -842,8 +837,7 @@ async function exportSVGZip() {
 function loadSculptureData(data, label) {
     try {
         const s = P.sculptureFromJSON(data);
-        s.layers.forEach(l => { l.struts = (l.struts || []).filter(st => !st.auto); });
-        if (data.layerSpacing) { state.layerSpacing = data.layerSpacing; $('layerSpacing').value = data.layerSpacing; }
+        if (data.layerGap) { state.layerGap = data.layerGap; $('layerGap').value = data.layerGap; }
         state.layerCount = s.layers.length;
         $('layerCount').value = String(Math.min(3, s.layers.length));
         if (engine.WORKSPACES[s.workspace]) { state.workspace = s.workspace; $('workspace').value = s.workspace; }
@@ -886,15 +880,13 @@ function bind() {
         buildScene();
     };
     $('explode').oninput = (e) => { state.explode = +e.target.value; $('explodeVal').textContent = state.explode.toFixed(1) + '×'; updateExplode(); };
-    $('layerSpacing').onchange = (e) => { const v = +e.target.value; if (v > 0) { state.layerSpacing = v; updateExplode(); } };
+    $('layerGap').onchange = (e) => { const v = +e.target.value; if (v > 0) { state.layerGap = v; updateExplode(); updateInfo(); } };
     $('showLenses').onchange = (e) => { state.showLenses = e.target.checked; layerGroups.forEach(g => { const l = g.getObjectByName('lenses'); if (l) l.visible = state.showLenses; }); };
     $('showRods').onchange = (e) => { state.showRods = e.target.checked; if (rodGroup) rodGroup.visible = state.showRods; };
     $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; floor.visible = state.showFloor; };
     $('turntable').onchange = (e) => { state.turntable = e.target.checked; controls.autoRotate = state.turntable; };
     $('darkBg').onchange = (e) => { state.darkBg = e.target.checked; applyBackground(); };
-    const restructure = () => { applyStructure(); buildScene(); updateInfo(); };
-    $('repair').onchange = (e) => { state.repair = e.target.checked; restructure(); };
-    $('tieAnchors').onchange = (e) => { state.tieAnchors = e.target.checked; restructure(); };
+    $('showRings').onchange = (e) => { state.showRings = e.target.checked; buildScene(); };
     $('highlight').onchange = (e) => { state.highlight = e.target.checked; buildScene(); };
     $('btnFront').onclick = () => frameCamera('front');
     $('btnAngle').onclick = () => frameCamera('angle');

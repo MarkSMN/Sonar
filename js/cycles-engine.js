@@ -2075,6 +2075,7 @@ export function createCyclesEngine(options = {}) {
     function updateInfo() {}
 
     const __clone = (o) => JSON.parse(JSON.stringify(o));
+    const __ground = () => BOUNDARY_HEIGHT / 2;
 
     function __snapshotLayer(index) {
         return {
@@ -2099,6 +2100,128 @@ export function createCyclesEngine(options = {}) {
         return i >= 0 ? i : 0;
     }
 
+    // ------------------------------------------------------------------
+    // Rule fixes (CYCLES_RULES.md section 7)
+    // ------------------------------------------------------------------
+
+    // Rule 8: a curved leg that can't be drawn (lens too close to the ground)
+    // becomes a straight leg on the same side(s) instead of disappearing.
+    // Bridges that can't be drawn are dropped (the 2D view silently skips them).
+    function __fixLegs() {
+        const g = __ground();
+        const off = 0.6;
+        rings.forEach((ring) => {
+            const t = ring.legType;
+            const r = ring.radius;
+            const fits = (arcR) => (g - arcR) > ring.y + r;
+            if (t === 'curved_lc' && !fits((r - off) / 2)) ring.legType = 'left_only';
+            else if (t === 'curved_cr' && !fits((r - off) / 2)) ring.legType = 'right_only';
+            else if (t === 'curved_lr' && !fits(r - off)) ring.legType = 'double';
+            else if (t === 'curved_adjacent') {
+                const adj = rings[ring.adjacentRingIndex];
+                if (!adj || !((g - 1.5) > ring.y + r && (g - 1.5) > adj.y + adj.radius)) {
+                    ring.legType = 'single';
+                    ring.adjacentRingIndex = -1;
+                }
+            }
+        });
+        bridges = bridges.filter((b) => {
+            const l1 = rings[b.lens1Index], l2 = rings[b.lens2Index];
+            if (!l1 || !l2) return false;
+            const p1 = getBridgeAttachmentPoint(l1, b.lens1Position, off);
+            const p2 = getBridgeAttachmentPoint(l2, b.lens2Position, off);
+            const arcR = Math.abs(p2.x - p1.x) / 2;
+            const acy = g - arcR;
+            return arcR > 0 && acy > l1.y + l1.radius && acy > l2.y + l2.radius;
+        });
+    }
+
+    // Exact two-circle tangency (both solutions), used by the pattern snap.
+    function __tangentTo2(c1, c2, radius) {
+        const dx = c2.x - c1.x, dy = c2.y - c1.y;
+        const dist = Math.hypot(dx, dy);
+        const d1 = c1.radius + radius, d2 = c2.radius + radius;
+        if (dist === 0 || Math.abs(d1 - d2) > dist || d1 + d2 < dist) return [];
+        const a = (d1 * d1 - d2 * d2 + dist * dist) / (2 * dist);
+        const h = Math.sqrt(Math.max(0, d1 * d1 - a * a));
+        const mx = c1.x + (dx / dist) * a, my = c1.y + (dy / dist) * a;
+        const px = -dy / dist, py = dx / dist;
+        return [{ x: mx + px * h, y: my + py * h }, { x: mx - px * h, y: my - py * h }];
+    }
+
+    // Rule 7: Vogel Spiral / Force Physics lay lenses out by pattern, so they
+    // rarely touch anything. Automate the hand fix: move each lens the smallest
+    // distance that makes it tangent to something already attached (anchors
+    // first, then lenses attached so far), keeping every validity rule.
+    // Lenses that would have to move too far are dropped.
+    function __snapPatternToTangency() {
+        const original = rings.slice();
+        const placed = [];
+        const bodies = () => [...anchors, ...placed];
+        const maxShift = (r) => Math.max(8, r * 0.9);
+        const valid = (c) => {
+            const keep = rings;
+            rings = placed;
+            const ok = isValid(c);
+            rings = keep;
+            return ok && (c.y + c.radius) < __ground() - 1;
+        };
+        // closest-to-an-anchor first, so attachment grows out from the anchors
+        const nearestAnchor = (l) => Math.min(...anchors.map(a => Math.hypot(l.x - a.x, l.y - a.y) - a.radius - l.radius));
+        original.sort((p, q) => nearestAnchor(p) - nearestAnchor(q));
+        for (const lens of original) {
+            const near = bodies()
+                .map(b => ({ b, d: Math.hypot(lens.x - b.x, lens.y - b.y) - b.radius - lens.radius }))
+                .sort((p, q) => p.d - q.d)
+                .slice(0, 5);
+            const cands = [];
+            for (const { b } of near) {
+                const d = Math.hypot(lens.x - b.x, lens.y - b.y) || 1;
+                const k = (b.radius + lens.radius) / d;
+                cands.push({ x: b.x + (lens.x - b.x) * k, y: b.y + (lens.y - b.y) * k });
+            }
+            for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+                cands.push(...__tangentTo2(near[i].b, near[j].b, lens.radius));
+            }
+            let best = null;
+            for (const c of cands) {
+                const cand = { ...lens, x: c.x, y: c.y };
+                const shift = Math.hypot(c.x - lens.x, c.y - lens.y);
+                if (shift > maxShift(lens.radius) || !valid(cand)) continue;
+                if (!best || shift < best.shift) best = { cand, shift };
+            }
+            if (best) placed.push(best.cand);
+        }
+        rings = placed;
+    }
+
+    function __isPattern() {
+        const m = STRATEGIES[currentStrategy].radiusMode;
+        return m === 'spiral' || m === 'physics';
+    }
+
+    // Lenses (+ legs) for the current strategy, with the rule fixes applied.
+    function __solveLayer(first, givenAnchors) {
+        if (first && !givenAnchors) {
+            generate();
+        } else {
+            if (first) { anchors = __clone(givenAnchors); currentSeed = __nextSeed(); }
+            generateWithStrategy();
+        }
+        if (__isPattern() && rings.length) {
+            __snapPatternToTangency();
+            regenerateLegs();
+        }
+        if (rings.length === 0) bridges = [];
+        __fixLegs();
+    }
+
+    function __relegLayer() {
+        regenerateLegs();
+        if (rings.length === 0) bridges = [];
+        __fixLegs();
+    }
+
     return {
         STRATEGIES,
         LEG_STRATEGIES,
@@ -2114,7 +2237,12 @@ export function createCyclesEngine(options = {}) {
          *   palettes: [key|null per layer] (null = random),
          *   strategies: [index|null per layer] (null = random),
          *   legStrategies: [index|null per layer] (null = random),
+         *   anchors: [{x,y,radius}] to reuse instead of generating new ones,
+         *   accept: (layer, anchors, groundY) => {ok, reasons} - the structure rules;
+         *           a layer is re-legged, then re-solved, until it passes,
+         *   lensTries=12, legTries=6, anchorTries=6,
          * }
+         * Each layer carries `attempts` and, if it never passed, `failed` + `reasons`.
          */
         generateSculpture(opts = {}) {
             const seed = (opts.seed >>> 0) || 1;
@@ -2132,66 +2260,95 @@ export function createCyclesEngine(options = {}) {
             const strategies = opts.strategies || [];
             const legStrategies = opts.legStrategies || [];
             const palettes = opts.palettes || [];
+            const accept = opts.accept || ((l) => ({ ok: l.rings.length > 0, reasons: l.rings.length ? [] : ['empty'] }));
+            const lensTries = opts.lensTries || 12;
+            const legTries = opts.legTries || 6;
+            const anchorTries = opts.givenAnchors || opts.anchors ? 1 : (opts.anchorTries || 6);
+            const locked = (arr, i) => !(arr[i] === null || arr[i] === undefined || arr[i] < 0);
 
-            const layers = [];
-            const paletteKeys = [];
+            // per-layer choices are fixed up front so a re-roll of one layer
+            // doesn't change the others' strategies or palettes
+            const plan = [];
             for (let i = 0; i < layerCount; i++) {
-                currentStrategy = __pick(strategies[i], STRATEGIES.length, choiceRng);
-                currentLegStrategy = __pick(legStrategies[i], LEG_STRATEGIES.length, choiceRng);
-                const pk = palettes[i] || PALETTE_ORDER[Math.floor(choiceRng() * PALETTE_ORDER.length)];
-                currentPaletteIndex = __paletteIndex(pk);
-                LENS_COLORS = COLOR_PALETTES[PALETTE_ORDER[currentPaletteIndex]].colors;
-                paletteKeys.push(PALETTE_ORDER[currentPaletteIndex]);
-
-                // Some homebase strategies occasionally place zero lenses; reroll
-                // (same strategy, next seed) so every layer has something in it.
-                const maxTries = opts.rerollEmpty === false ? 1 : 8;
-                let rerolls = 0;
-                for (let t = 0; t < maxTries; t++) {
-                    if (i === 0 && !opts.anchors) {
-                        generate();              // new anchors + first layer
-                    } else {
-                        if (i === 0) {           // caller supplied anchors (layer locking)
-                            anchors = __clone(opts.anchors);
-                            currentSeed = __nextSeed();
-                        }
-                        generateWithStrategy();  // same anchors, new lenses + legs
-                    }
-                    // regenerateLegs() returns early on an empty layer, which would
-                    // leave the previous layer's bridges behind - clear them.
-                    if (rings.length === 0) {
-                        bridges = []; rerolls++;
-                        // A random (unlocked) strategy that can't fit these anchors
-                        // gets swapped for another random strategy after 3 misses.
-                        const locked = !(strategies[i] === null || strategies[i] === undefined || strategies[i] < 0);
-                        if (!locked && rerolls % 3 === 0) {
-                            currentStrategy = Math.floor(choiceRng() * STRATEGIES.length);
-                        }
-                        continue;
-                    }
-                    break;
-                }
-                // Re-color with this layer's palette (some strategies pick colors internally)
-                rings.forEach((ring, k) => {
-                    if (!LENS_COLORS.includes(ring.color)) ring.color = LENS_COLORS[k % LENS_COLORS.length];
+                plan.push({
+                    strategy: __pick(strategies[i], STRATEGIES.length, choiceRng),
+                    legStrategy: __pick(legStrategies[i], LEG_STRATEGIES.length, choiceRng),
+                    palette: palettes[i] || PALETTE_ORDER[Math.floor(choiceRng() * PALETTE_ORDER.length)],
                 });
-                const snap = __snapshotLayer(i);
-                snap.palette = PALETTE_ORDER[currentPaletteIndex];
-                snap.rerolls = rerolls;
-                layers.push(snap);
             }
 
-            return {
-                seed,
-                anchorSeed: currentSeed,
-                workspace: currentWorkspace,
-                width: BOUNDARY_WIDTH,
-                height: BOUNDARY_HEIGHT,
-                groundY: BOUNDARY_HEIGHT / 2,
-                lensScale,
-                anchors: __clone(anchors),
-                layers,
-            };
+            let result = null;
+            let totalAttempts = 0;
+            for (let at = 0; at < anchorTries; at++) {
+                const layers = [];
+                let sculptureAnchors = opts.anchors ? __clone(opts.anchors) : null;
+                let allOK = true;
+
+                for (let i = 0; i < layerCount; i++) {
+                    currentStrategy = plan[i].strategy;
+                    currentLegStrategy = plan[i].legStrategy;
+                    currentPaletteIndex = __paletteIndex(plan[i].palette);
+                    LENS_COLORS = COLOR_PALETTES[PALETTE_ORDER[currentPaletteIndex]].colors;
+
+                    let best = null;
+                    let attemptsHere = 0;
+                    outer:
+                    for (let lt = 0; lt < lensTries; lt++) {
+                        // an unlocked strategy that keeps failing gets swapped
+                        if (lt > 0 && lt % 4 === 0 && !locked(strategies, i)) {
+                            currentStrategy = Math.floor(choiceRng() * STRATEGIES.length);
+                        }
+                        __solveLayer(i === 0, sculptureAnchors);
+                        if (i === 0 && !sculptureAnchors) {
+                            // layer 1 sets the anchors; later lens tries keep them
+                            sculptureAnchors = __clone(anchors);
+                        }
+                        for (let gt = 0; gt < legTries; gt++) {
+                            if (gt > 0) __relegLayer();
+                            attemptsHere++;
+                            rings.forEach((ring, k) => {
+                                if (!LENS_COLORS.includes(ring.color)) ring.color = LENS_COLORS[k % LENS_COLORS.length];
+                            });
+                            const snap = __snapshotLayer(i);
+                            const verdict = accept(snap, anchors, __ground());
+                            const score = (verdict.reasons || []).length;
+                            if (!best || score < best.score) best = { snap, verdict, score };
+                            if (verdict.ok) break outer;
+                            if (!rings.length) break;   // nothing to re-leg
+                        }
+                    }
+                    totalAttempts += attemptsHere;
+                    const snap = best.snap;
+                    snap.palette = PALETTE_ORDER[currentPaletteIndex];
+                    snap.attempts = attemptsHere;
+                    if (!best.verdict.ok) {
+                        snap.failed = true;
+                        snap.reasons = best.verdict.reasons;
+                        allOK = false;
+                    }
+                    layers.push(snap);
+                    if (!allOK && at < anchorTries - 1) break;   // try new anchors
+                }
+
+                result = {
+                    seed,
+                    anchorSeed: currentSeed,
+                    workspace: currentWorkspace,
+                    width: BOUNDARY_WIDTH,
+                    height: BOUNDARY_HEIGHT,
+                    groundY: BOUNDARY_HEIGHT / 2,
+                    lensScale,
+                    anchors: __clone(sculptureAnchors || anchors),
+                    layers,
+                    attempts: totalAttempts,
+                };
+                if (allOK) break;
+            }
+            // if the last anchor try bailed early, pad with the missing layers
+            while (result.layers.length < layerCount) {
+                result.layers.push({ index: result.layers.length, strategy: '-', legStrategy: '-', rings: [], bridges: [], failed: true, reasons: ['not generated'] });
+            }
+            return result;
         },
     };
 }
