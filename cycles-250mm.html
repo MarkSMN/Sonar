@@ -1902,7 +1902,7 @@
                         // Start at lens edge (not beyond)
                         const startX = ring.x + Math.cos(angleRad) * ring.radius;
                         const startY = ring.y + Math.sin(angleRad) * ring.radius;
-                        const endY = groundPlane;
+                        const endY = groundPlane + LEG_THICKNESS / 2; // U strokes reach half a leg width below the ground line
 
                         // Calculate leg length
                         const legLength = endY - startY;
@@ -2284,7 +2284,7 @@ module legs() {
 
                 switch (legType) {
                     case 'single':
-                        const singleLegHeight = getGroundPlane() - (y - r) + 0.1;
+                        const singleLegHeight = getGroundPlane() - (y - r) + 0.6; // to the U bottoms (ground + half leg width): all feet on one floor
                         if (singleLegHeight > 0) {
                             const legStartY = y - r;
                             scad += `    translate([${(x - 0.6).toFixed(3)}, ${legStartY.toFixed(3)}, 0])\n`;
@@ -2295,7 +2295,7 @@ module legs() {
                     case 'double':
                         const leftX = x - (r - legOffset);
                         const rightX = x + (r - legOffset);
-                        const doubleLegHeight = getGroundPlane() - y + 0.1;
+                        const doubleLegHeight = getGroundPlane() - y + 0.6; // to the U bottoms
                         if (doubleLegHeight > 0) {
                             scad += `    translate([${(leftX - 0.6).toFixed(3)}, ${y.toFixed(3)}, 0])\n`;
                             scad += `        cube([leg_width, ${doubleLegHeight.toFixed(3)}, frame_height]);\n`;
@@ -2306,7 +2306,7 @@ module legs() {
 
                     case 'left_only':
                         const leftOnlyX = x - (r - legOffset);
-                        const leftOnlyHeight = getGroundPlane() - y + 0.1;
+                        const leftOnlyHeight = getGroundPlane() - y + 0.6; // to the U bottoms
                         if (leftOnlyHeight > 0) {
                             scad += `    translate([${(leftOnlyX - 0.6).toFixed(3)}, ${y.toFixed(3)}, 0])\n`;
                             scad += `        cube([leg_width, ${leftOnlyHeight.toFixed(3)}, frame_height]);\n\n`;
@@ -2315,7 +2315,7 @@ module legs() {
 
                     case 'right_only':
                         const rightOnlyX = x + (r - legOffset);
-                        const rightOnlyHeight = getGroundPlane() - y + 0.1;
+                        const rightOnlyHeight = getGroundPlane() - y + 0.6; // to the U bottoms
                         if (rightOnlyHeight > 0) {
                             scad += `    translate([${(rightOnlyX - 0.6).toFixed(3)}, ${y.toFixed(3)}, 0])\n`;
                             scad += `        cube([leg_width, ${rightOnlyHeight.toFixed(3)}, frame_height]);\n\n`;
@@ -2347,8 +2347,9 @@ module legs() {
                             scad += `    translate([${arcCenterX_lc.toFixed(3)}, ${arcCenterY_lc.toFixed(3)}, 0])\n`;
                             scad += `        rotate([0, 0, 0])\n`;
                             scad += `        rotate_extrude(angle=180)\n`;
-                            scad += `        translate([${(arcRadius_lc - 0.6).toFixed(3)}, 0, 0])\n`;
-                            scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                            // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                            scad += `        translate([${Math.max(0, arcRadius_lc - 0.6).toFixed(3)}, 0, 0])\n`;
+                            scad += `        square([${(arcRadius_lc + 0.6 - Math.max(0, arcRadius_lc - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                         }
                         break;
 
@@ -2377,8 +2378,9 @@ module legs() {
                             scad += `    translate([${arcCenterX_cr.toFixed(3)}, ${arcCenterY_cr.toFixed(3)}, 0])\n`;
                             scad += `        rotate([0, 0, 0])\n`;
                             scad += `        rotate_extrude(angle=180)\n`;
-                            scad += `        translate([${(arcRadius_cr - 0.6).toFixed(3)}, 0, 0])\n`;
-                            scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                            // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                            scad += `        translate([${Math.max(0, arcRadius_cr - 0.6).toFixed(3)}, 0, 0])\n`;
+                            scad += `        square([${(arcRadius_cr + 0.6 - Math.max(0, arcRadius_cr - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                         }
                         break;
 
@@ -2407,8 +2409,9 @@ module legs() {
                             scad += `    translate([${arcCenterX_lr.toFixed(3)}, ${arcCenterY_lr.toFixed(3)}, 0])\n`;
                             scad += `        rotate([0, 0, 0])\n`;
                             scad += `        rotate_extrude(angle=180)\n`;
-                            scad += `        translate([${(arcRadius_lr - 0.6).toFixed(3)}, 0, 0])\n`;
-                            scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                            // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                            scad += `        translate([${Math.max(0, arcRadius_lr - 0.6).toFixed(3)}, 0, 0])\n`;
+                            scad += `        square([${(arcRadius_lr + 0.6 - Math.max(0, arcRadius_lr - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                         }
                         break;
 
@@ -2447,11 +2450,12 @@ module legs() {
                                 scad += `    translate([${tangentX.toFixed(3)}, ${bridgeArcCenterY.toFixed(3)}, 0])\n`;
                                 scad += `        rotate([0, 0, 0])\n`;
                                 scad += `        rotate_extrude(angle=180)\n`;
-                                scad += `        translate([${(bridgeArcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
-                                scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                                // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                                scad += `        translate([${Math.max(0, bridgeArcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
+                                scad += `        square([${(bridgeArcRadius + 0.6 - Math.max(0, bridgeArcRadius - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                             }
                         } else {
-                            const fallbackLegHeight = getGroundPlane() - (y - r) + 0.1;
+                            const fallbackLegHeight = getGroundPlane() - (y - r) + 0.6;
                             if (fallbackLegHeight > 0) {
                                 const legStartY = y - r;
                             // No adjacent ring found - skip leg generation
@@ -2535,8 +2539,9 @@ module legs() {
 
                                     scad += `    translate([${arcCenterX.toFixed(3)}, ${arcCenterY.toFixed(3)}, 0])\n`;
                                     scad += `        rotate_extrude(angle=180)\n`;
-                                    scad += `        translate([${(arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
-                                    scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                                    // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                                    scad += `        translate([${Math.max(0, arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
+                                    scad += `        square([${(arcRadius + 0.6 - Math.max(0, arcRadius - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                                 }
                             } else if (legType.type === 'curved_cr_floating') {
                                 // Curved center-right with randomized depth
@@ -2559,8 +2564,9 @@ module legs() {
 
                                     scad += `    translate([${arcCenterX.toFixed(3)}, ${arcCenterY.toFixed(3)}, 0])\n`;
                                     scad += `        rotate_extrude(angle=180)\n`;
-                                    scad += `        translate([${(arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
-                                    scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                                    // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                                    scad += `        translate([${Math.max(0, arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
+                                    scad += `        square([${(arcRadius + 0.6 - Math.max(0, arcRadius - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                                 }
                             } else if (legType.type === 'curved_lr_floating') {
                                 // Curved left-right with randomized depth
@@ -2581,8 +2587,9 @@ module legs() {
 
                                     scad += `    translate([${arcCenterX.toFixed(3)}, ${arcCenterY.toFixed(3)}, 0])\n`;
                                     scad += `        rotate_extrude(angle=180)\n`;
-                                    scad += `        translate([${(arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
-                                    scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                                    // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                                    scad += `        translate([${Math.max(0, arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
+                                    scad += `        square([${(arcRadius + 0.6 - Math.max(0, arcRadius - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                                 }
                             }
                         }
@@ -2641,8 +2648,9 @@ module bridges() {
                         scad += `    translate([${arcCenterX.toFixed(3)}, ${arcCenterY.toFixed(3)}, 0])\n`;
                         scad += `        rotate([0, 0, 0])\n`;
                         scad += `        rotate_extrude(angle=180)\n`;
-                        scad += `        translate([${(arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
-                        scad += `        square([leg_width, frame_height], center=false);\n\n`;
+                        // a U narrower than one leg width closes into a solid half-disc (inner radius 0) so OpenSCAD can extrude it
+                        scad += `        translate([${Math.max(0, arcRadius - 0.6).toFixed(3)}, 0, 0])\n`;
+                        scad += `        square([${(arcRadius + 0.6 - Math.max(0, arcRadius - 0.6)).toFixed(3)}, frame_height], center=false);\n\n`;
                     }
                 });
             }

@@ -440,13 +440,18 @@ function halfAnnulusGeo(rc, w, depth, t0 = 0, t1 = Math.PI) {
     s.closePath();
     return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 48 });
 }
-function anchorGeo() {
-    const s = new THREE.Shape();
-    s.absarc(0, 0, D.anchorDiameter / 2, 0, Math.PI * 2, false);
+function anchorGeo(depth = D.frameHeight, clip = null) {
+    // clip(x, y) -> [x, y]: pulls outline points out of a lens cut-out (back half)
+    const s = new THREE.Shape(), R = D.anchorDiameter / 2, N = 96;
+    for (let k = 0; k <= N; k++) {
+        const t = (k / N) * Math.PI * 2;
+        const [x, y] = clip ? clip(Math.cos(t) * R, Math.sin(t) * R) : [Math.cos(t) * R, Math.sin(t) * R];
+        k ? s.lineTo(x, y) : s.moveTo(x, y);
+    }
     const h = new THREE.Path(), a = D.anchorHole / 2;
     h.moveTo(-a, -a); h.lineTo(-a, a); h.lineTo(a, a); h.lineTo(a, -a); h.closePath();
     s.holes.push(h);
-    return new THREE.ExtrudeGeometry(s, { depth: D.frameHeight, bevelEnabled: false, curveSegments: 32 });
+    return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 32 });
 }
 const flat = (g) => (g.index ? g.toNonIndexed() : g);
 
@@ -471,29 +476,78 @@ function buildLayerStructure(layer, groundY, check, highlight) {
             bins.normal.push(ring);
         }
     });
+    // Legs and U's print as two slabs, exactly like the SCAD difference():
+    // front half cut at the lens opening, back half also cut at the lens cut-out
+    // (where the lens and retaining ring sit).
+    const slabs = [
+        { z0: 0, h: D.channelDepth, inset: D.frameWall },
+        { z0: D.channelDepth, h: D.frameHeight - D.channelDepth, inset: D.channelInset },
+    ];
+    // Each leg/U is cut in STRIPS thin strips, each on its own line, so a cut
+    // follows the circle's curve instead of leaving square corners (stubs) where
+    // a leg crosses an opening at a shallow angle. Neighbouring strips that come
+    // out identical are merged, so an uncut leg is still a single box.
+    const STRIPS = 12, same = (A, B) => A.length === B.length && A.every((p, k) => Math.abs(p[0] - B[k][0]) < 1e-6 && Math.abs(p[1] - B[k][1]) < 1e-6);
+    const both = (A, B) => {   // intersection of two sorted interval lists
+        const out = [];
+        for (const [a0, a1] of A) for (const [b0, b1] of B) { const s0 = Math.max(a0, b0), s1 = Math.min(a1, b1); if (s1 - s0 > 1e-4) out.push([s0, s1]); }
+        return out;
+    };
+    const runs = (n, cut) => {
+        const out = []; let k0 = 0, prev = cut(0);
+        for (let k = 1; k <= n; k++) {
+            const cur = k < n ? cut(k) : null;
+            if (!cur || !same(cur, prev)) { out.push({ k0, k1: k, pieces: prev }); k0 = k; prev = cur; }
+        }
+        return out;
+    };
     for (const leg of g.legs) {
-        const bin = 'normal';
-        for (const [s, e] of P.clipLegToHoles(leg, g.frames)) {
-            const b = leg.horiz
-                ? new THREE.BoxGeometry(e - s, leg.h, D.frameHeight)
-                : new THREE.BoxGeometry(leg.w, e - s, D.frameHeight);
-            if (leg.horiz) b.translate((s + e) / 2, leg.y0 + leg.h / 2, D.frameHeight / 2);
-            else b.translate(leg.x0 + leg.w / 2, (s + e) / 2, D.frameHeight / 2);
-            bins[bin].push(b);
+        const sw = (leg.horiz ? leg.h : leg.w) / STRIPS;
+        for (const sl of slabs) {
+            // a strip keeps only what BOTH of its edges keep, so nothing is drawn inside an opening
+            const at = (o) => P.clipLegToHoles(leg.horiz ? { ...leg, y0: leg.y0 + o, h: 0 } : { ...leg, x0: leg.x0 + o, w: 0 }, g.frames, sl.inset);
+            const cut = (k) => both(at(k * sw), at((k + 1) * sw));
+            for (const { k0, k1, pieces } of runs(STRIPS, cut)) {
+                const a0 = (leg.horiz ? leg.y0 : leg.x0) + k0 * sw, wd = (k1 - k0) * sw;
+                for (const [s, e] of pieces) {
+                    const b = leg.horiz ? new THREE.BoxGeometry(e - s, wd, sl.h) : new THREE.BoxGeometry(wd, e - s, sl.h);
+                    if (leg.horiz) b.translate((s + e) / 2, a0 + wd / 2, sl.z0 + sl.h / 2);
+                    else b.translate(a0 + wd / 2, (s + e) / 2, sl.z0 + sl.h / 2);
+                    bins.normal.push(b);
+                }
+            }
         }
     }
     for (const a of g.arcs) {
-        // cut where the U crosses a lens opening, as it prints
-        for (const [t0, t1] of P.clipArcToHoles(a, g.frames)) {
-            const geo = halfAnnulusGeo(a.r, D.legWidth, D.frameHeight, t0, t1);
-            geo.translate(a.cx, a.cy, 0);
-            bins.normal.push(geo);
+        const ri = Math.max(0.01, a.r - D.legWidth / 2), sw = (a.r + D.legWidth / 2 - ri) / STRIPS;
+        for (const sl of slabs) {
+            const at = (r) => P.clipArcToHoles({ ...a, r }, g.frames, 360, sl.inset);
+            const cut = (k) => both(at(ri + k * sw), at(ri + (k + 1) * sw));
+            for (const { k0, k1, pieces } of runs(STRIPS, cut)) {
+                const r0 = ri + k0 * sw, wd = (k1 - k0) * sw;
+                for (const [t0, t1] of pieces) {
+                    const geo = halfAnnulusGeo(r0 + wd / 2, wd, sl.h, t0, t1);
+                    geo.translate(a.cx, a.cy, sl.z0);
+                    bins.normal.push(geo);
+                }
+            }
         }
     }
     sculpture.anchors.forEach((a, k) => {
-        const geo = anchorGeo();
-        geo.translate(a.x, a.y, 0);
-        bins[loose.has(k) ? 'problem' : 'normal'].push(geo);
+        const bin = bins[loose.has(k) ? 'problem' : 'normal'];
+        // front half whole; back half loses any sliver inside a tangent lens's cut-out
+        const front = anchorGeo(D.channelDepth);
+        front.translate(a.x, a.y, 0);
+        const back = anchorGeo(D.frameHeight - D.channelDepth, (x, y) => {
+            let px = x + a.x, py = y + a.y;
+            for (const f of g.frames) {
+                const cr = f.r - D.channelInset, d = Math.hypot(px - f.x, py - f.y);
+                if (d < cr && d > 0) { px = f.x + (px - f.x) * cr / d; py = f.y + (py - f.y) * cr / d; }
+            }
+            return [px - a.x, py - a.y];
+        });
+        back.translate(a.x, a.y, D.channelDepth);
+        bin.push(front, back);
     });
     if (highlight && check) {
         for (const d of [...check.danglingLegs, ...(check.crowdedLegs || [])]) {
@@ -1269,7 +1323,7 @@ renderFavs();
 const hashSeed = parseInt((location.hash.match(/seed=(\d+)/) || [])[1], 10);
 generate(hashSeed > 0 ? hashSeed : randomSeed());
 animate();
-window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer };
+window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure };
 </script>
 </body>
 </html>

@@ -213,33 +213,41 @@ function bridgePoint(lens, pos) {
  * render and the structure check, so a U crossing a lens shows as cut, the way
  * it prints.
  */
-export function clipArcToHoles(arc, frames, steps = 360) {
+export function clipArcToHoles(arc, frames, steps = 360, inset = DIMS.frameWall) {
     const inHole = (t) => {
         const x = arc.cx + Math.cos(t) * arc.r, y = arc.cy + Math.sin(t) * arc.r;
-        return frames.some(f => Math.hypot(x - f.x, y - f.y) < f.r - DIMS.frameWall);
+        return frames.some(f => Math.hypot(x - f.x, y - f.y) < f.r - inset);
+    };
+    // sample, then pin each cut exactly by bisection between the two samples
+    const edge = (lo, hi) => {   // inHole(lo) !== inHole(hi)
+        const a0 = inHole(lo);
+        for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (inHole(m) === a0) lo = m; else hi = m; }
+        return (lo + hi) / 2;
     };
     const out = [];
-    let start = null;
-    for (let k = 0; k <= steps; k++) {
-        const t = (k / steps) * Math.PI;
-        const keep = !inHole(t);
-        if (keep && start === null) start = t;
-        if ((!keep || k === steps) && start !== null) {
-            const end = keep ? t : ((k - 0.5) / steps) * Math.PI;
-            if (end - start > 1e-3) out.push([start, end]);
-            start = null;
+    let start = inHole(0) ? null : 0, prevT = 0, prevIn = inHole(0);
+    for (let k = 1; k <= steps; k++) {
+        const t = (k / steps) * Math.PI, cur = inHole(t);
+        if (cur !== prevIn) {
+            const c = edge(prevT, t);
+            if (cur) { if (start !== null && c - start > 1e-3) out.push([start, c]); start = null; }
+            else start = c;
         }
+        prevT = t; prevIn = cur;
     }
+    if (start !== null && Math.PI - start > 1e-3) out.push([start, Math.PI]);
     return out;
 }
 
-export function clipLegToHoles(legBox, frames) {
+// inset: DIMS.frameWall = the through-opening (front half); DIMS.channelInset = the
+// lens cut-out, which also removes the back half of any leg or U crossing it.
+export function clipLegToHoles(legBox, frames, inset = DIMS.frameWall) {
     // Works along the long axis (all Cycles legs are vertical; horiz kept for completeness).
     const horiz = !!legBox.horiz;
     const line = horiz ? legBox.y0 + legBox.h / 2 : legBox.x0 + legBox.w / 2;
     let pieces = horiz ? [[legBox.x0, legBox.x0 + legBox.w]] : [[legBox.y0, legBox.y0 + legBox.h]];
     for (const f of frames) {
-        const hr = f.r - DIMS.frameWall;
+        const hr = f.r - inset;
         const d = Math.abs(line - (horiz ? f.y : f.x));
         if (hr <= 0 || d >= hr) continue;
         const half = Math.sqrt(hr * hr - d * d);
