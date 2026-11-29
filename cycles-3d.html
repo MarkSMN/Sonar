@@ -147,8 +147,14 @@
             <label>Overlap</label>
             <select class="grow" id="styleOverlap"></select>
         </div>
+        <div class="row">
+            <label>Legs</label>
+            <select class="grow" id="styleLegs"></select>
+        </div>
         <div class="help" id="styleHelp"></div>
         <div class="help" id="frontInfo" style="margin-top:4px"></div>
+        <div id="footprint" title="Seen from above: feet of all layers (front at the bottom), the footprint they make, and the center of gravity"></div>
+        <div class="help" id="balanceInfo"></div>
     </div>
 
     <div class="section">
@@ -314,7 +320,7 @@ const state = {
     tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
-    style: { depth: 'random', color: 'palette', overlap: 'any' },   // js/cycles-styles.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -862,14 +868,37 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any')
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}` : '');
+    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}` : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
     if (S.DEPTH_PLANS[get('depth')]) state.style.depth = get('depth');
     if (S.COLOR_PLANS[get('color')]) state.style.color = get('color');
     if (S.OVERLAP_TARGETS[get('overlap')]) state.style.overlap = get('overlap');
+    if (S.LEG_MODES[get('legs')]) state.style.legs = get('legs');
+}
+// Top-down footprint: x across the piece, depth front (bottom) to back (top).
+function drawFootprint() {
+    const b = analysis && analysis.balance;
+    const host = $('footprint'), info = $('balanceInfo');
+    if (!b || sculpture.layers.length < 3) { host.innerHTML = ''; info.innerHTML = ''; return; }
+    const W = sculpture.width, Dp = b.depth, pad = 6, sx = 260 / W, sy = 1.0;
+    const X = (x) => pad + (x + W / 2) * sx, Y = (d) => pad + (Dp - d) * sy;
+    const cols = ['#d43', '#888', '#36c'];
+    const feet = b.feet.map(f => `<rect x="${X(f.x0).toFixed(1)}" y="${Y(f.d1).toFixed(1)}" width="${Math.max(1.5, (f.x1 - f.x0) * sx).toFixed(1)}" height="${(f.d1 - f.d0).toFixed(1)}" fill="${cols[f.layer] || '#888'}"/>`).join('');
+    const hull = b.hull.length >= 3 ? `<polygon points="${b.hull.map(p => `${X(p.x).toFixed(1)},${Y(p.d).toFixed(1)}`).join(' ')}" fill="rgba(80,160,90,.15)" stroke="#5a5" stroke-width="1"/>` : '';
+    const ok = b.margin >= 0;
+    const cog = `<circle cx="${X(b.com.x).toFixed(1)}" cy="${Y(b.com.d).toFixed(1)}" r="3.5" fill="${ok ? '#111' : '#d33'}" stroke="#fff" stroke-width="1"/>`;
+    const layersLines = [0, 1, 2].map(i => `<line x1="${pad}" x2="${pad + W * sx}" y1="${Y(i * P.BALANCE.pitch + D.frameHeight / 2).toFixed(1)}" y2="${Y(i * P.BALANCE.pitch + D.frameHeight / 2).toFixed(1)}" stroke="currentColor" stroke-opacity=".12"/>`).join('');
+    host.innerHTML = `<svg viewBox="0 0 ${260 + 2 * pad} ${Dp + 2 * pad}" style="width:100%;margin-top:6px;display:block">${layersLines}${hull}${feet}${cog}
+        <text x="${pad}" y="${Y(0) + 4}" font-size="4.5" fill="currentColor" opacity=".5">front</text><text x="${pad}" y="${Y(Dp) + 6}" font-size="4.5" fill="currentColor" opacity=".5">back</text></svg>`;
+    const perLayer = [0, 1, 2].map(i => b.feet.filter(f => f.layer === i).length);
+    const pr = sculpture.prune;
+    const carried = analysis.layers.reduce((a, l) => a + (l.carried || 0), 0);
+    info.innerHTML = `${ok ? '' : '<b style="color:#d33">Tips over. </b>'}${b.feet.length} feet (front ${perLayer[0]} · middle ${perLayer[1]} · back ${perLayer[2]}) · center of gravity ${ok ? Math.abs(b.margin).toFixed(1) + ' mm inside' : Math.abs(b.margin).toFixed(1) + ' mm outside'} the footprint` +
+        (pr ? `<br>Pruned ${(pr.before.legs + pr.before.bridges) - (pr.after.legs + pr.after.bridges)} of ${pr.before.legs + pr.before.bridges} legs/bridges` : '') +
+        (carried ? ` · ${carried} part${carried > 1 ? 's' : ''} carried by all 3 rods` : '');
 }
 function styleHelpText() {
     const d = S.DEPTH_PLANS[state.style.depth], c = S.COLOR_PLANS[state.style.color];
@@ -877,6 +906,7 @@ function styleHelpText() {
     if (state.style.depth !== 'random') lines.push(`<b>${d.name}:</b> ${d.help} A lens strategy you pick on a layer below overrides its role.`);
     if (state.style.color !== 'palette') lines.push(`<b>${c.name}:</b> ${c.help} (Replaces the layer palettes below.)`);
     if (state.style.overlap !== 'any') lines.push('Picks the closest of 8 candidates to the overlap target (same seed, same pick).');
+    if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
     return lines.join('<br>') || 'Random: every layer is generated on its own.';
 }
 function randomSeed() { return 1 + Math.floor(Math.random() * 2_000_000_000); }
@@ -903,14 +933,15 @@ function generate(seed, { pushHistory = true } = {}) {
         accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
     };
     const st = state.style;
-    const styled = st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any';
-    const s = styled
-        ? S.generateStyled(engine, opts, { ...st, lensScale: state.lensScale })
-        : engine.generateSculpture(opts);
+    // locked layers are swapped in afterwards, so prune only after that (and leave them alone)
+    const s = S.generateStyled(engine, opts, { ...st, legs: anyLocked ? 'classic' : st.legs, lensScale: state.lensScale });
     if (!s.front) s.front = S.frontStats(s);
     if (anyLocked) {
-        state.locked.forEach((lk, i) => { if (lk && i < s.layers.length) s.layers[i] = JSON.parse(JSON.stringify(prev.layers[i])); });
+        const frozen = [];
+        state.locked.forEach((lk, i) => { if (lk && i < s.layers.length) { s.layers[i] = JSON.parse(JSON.stringify(prev.layers[i])); frozen.push(i); } });
         s.lockedFrom = prev.seed;
+        S.applyLegMode(s, st.legs, seed, frozen);
+        s.style = { ...s.style, legs: st.legs };
     }
     s.genMs = performance.now() - t0;
     setSculpture(s, { pushHistory });
@@ -1020,6 +1051,7 @@ function updateInfo() {
         `${historyIndex + 1}/${history.length} in history<br>` +
         (analysis.ok ? 'structure ✓ every rule' : '<span style="color:#d33">structure ⚠ see layer cards</span>') +
         ` · gap ${state.layerGap.toFixed(2)}mm · rod ${((sculpture.layers.length - 1) * layerPitch() + D.frameHeight).toFixed(1)}mm`;
+    drawFootprint();
     const f = sculpture.front;
     if (f) $('frontInfo').innerHTML = `Front view: ${Math.round(f.coverage * 100)}% of the area is colored · ${Math.round(f.overlap * 100)}% of that is overlap · ${f.mixes} color mixes`;
     $('btnBack').disabled = historyIndex <= 0;
@@ -1342,6 +1374,7 @@ function syncStyleControls() {
     $('styleDepth').value = state.style.depth;
     $('styleColor').value = state.style.color;
     $('styleOverlap').value = state.style.overlap;
+    $('styleLegs').value = state.style.legs;
     $('styleHelp').innerHTML = styleHelpText();
 }
 function bind() {
@@ -1367,10 +1400,12 @@ function bind() {
     fillSelect($('styleDepth'), Object.entries(S.DEPTH_PLANS).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleColor'), Object.entries(S.COLOR_PLANS).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleOverlap'), Object.entries(S.OVERLAP_TARGETS).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleLegs'), Object.entries(S.LEG_MODES).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
     $('styleOverlap').onchange = onStyle('overlap');
+    $('styleLegs').onchange = onStyle('legs');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };

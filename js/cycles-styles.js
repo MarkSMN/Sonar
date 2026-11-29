@@ -7,6 +7,10 @@
 // candidate closest to an overlap target. Every candidate still goes through the
 // normal structure rules (accept), so every result is printable.
 
+import { sculptureBalance } from './cycles-parts.js';
+import { pruneLegs, LEG_MODES } from './cycles-structure.js';
+export { LEG_MODES };
+
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
 // 8 Twins, 9 Apollonian, 10 Halo, 11 Vogel Spiral, 12 Force Physics,
@@ -127,6 +131,14 @@ export function frontStats(s, res = 1.5) {
     };
 }
 
+/** Prune legs for a leg mode (3+ layers only). `frozen` = layer indexes to leave alone. */
+export function applyLegMode(s, mode, seed, frozen = []) {
+    if (!LEG_MODES[mode] || mode === 'classic' || s.layers.length < 3) return s;
+    s.legs = mode;
+    s.prune = pruneLegs(s, { margin: LEG_MODES[mode].margin, seed, frozen });
+    return s;
+}
+
 /**
  * Every depth plan grows toward the back: each layer's biggest lens must be
  * smaller than the biggest lens of the layer behind it. Returns the number of
@@ -154,13 +166,15 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     for (let k = 0; k < n || ((best.failed || best.misordered) && k < n + 8); k++) {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
         const s = engine.generateSculpture({ ...baseOpts, seed, layerOpts: layerOpts(style, lc, baseOpts.seed) });
-        const failed = s.layers.some(l => l.failed);
+        // a layer that never passed the rules, or a sculpture that would tip over
+        const failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
         const misordered = ordered ? roleOrderViolations(s) : 0;
         const st = frontStats(s);
         const score = (failed ? 10 : 0) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
         if (!best || score < best.score) best = { s, st, score, k, failed, misordered };
     }
     const s = best.s;
+    applyLegMode(s, style.legs, baseOpts.seed);
     s.seed = baseOpts.seed;            // the seed you typed reproduces this pick
     s.pickedCandidate = best.k;
     s.style = { ...style };

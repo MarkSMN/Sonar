@@ -5,9 +5,13 @@
 // stands on the ground and holds an anchor, every anchor is attached to a lens
 // piece, no loose fragments, and the piece count equals checkLayer()'s.
 import * as P from '../js/cycles-parts.js';
+import * as S from '../js/cycles-styles.js';
+import { createCyclesEngine } from '../js/cycles-engine.js';
+import { pathToFileURL } from 'node:url';
 const D = P.DIMS, RES = 0.1;
 export function rasterCheck(s, li) {
   const L = s.layers[li], G = s.groundY, g = P.layerGeometry(L, G);
+  const pruned = s.legs && s.legs !== 'classic';
   const x0 = -s.width / 2 - 8, y0 = -s.height / 2 - 8, W = Math.ceil((s.width + 16) / RES), H = Math.ceil((G - y0 + 3) / RES);
   const im = new Uint8Array(W * H);
   const px = (x) => Math.floor((x - x0) / RES), py = (y) => Math.floor((y - y0) / RES);
@@ -78,38 +82,90 @@ export function rasterCheck(s, li) {
   const pieces = new Set(frameLab.filter(Boolean));
   const problems = [];
   pieces.forEach(p => {
-    if (!grounded[p]) problems.push('piece not on the ground');
+    // pruned sculptures (rule 15): a part may have no foot only if it holds every anchor
+    const held = anchorLab.filter(l => l === p).length;
+    if (!grounded[p] && !(pruned && held === s.anchors.length)) problems.push('piece not on the ground');
     if (!anchorLab.includes(p)) problems.push('piece holds no anchor');
   });
   shortFeet.forEach(d => problems.push(`foot ${d} mm above the floor`));
+  const outer = li === 0 || li === s.layers.length - 1;
+  if (outer && ![...pieces].some(p => grounded[p])) problems.push('front/back layer without feet');
   anchorLab.forEach((l, k) => { if (!frameLab.includes(l)) problems.push(`anchor ${k + 1} attached to no lens`); });
   // solid bits that belong to no lens piece and no anchor (loose fragments)
   for (let p = 1; p <= n; p++) if (!pieces.has(p) && !anchorLab.includes(p)) problems.push('loose fragment');
-  return { pieces: pieces.size, problems, components: n };
+  // independent balance inputs: solid area x-moment (front slab image, full thickness)
+  // and the feet = solid runs on the floor pixel row
+  let area = 0, ax = 0;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (im[j * W + i]) { area++; ax += x0 + (i + 0.5) * RES; }
+  const feet = []; let a0 = -1;
+  for (let i = 0; i <= W; i++) {
+    const on = i < W && im[floorRow * W + i];
+    if (on && a0 < 0) a0 = i;
+    if (!on && a0 >= 0) { feet.push([x0 + a0 * RES, x0 + i * RES]); a0 = -1; }
+  }
+  return { pieces: pieces.size, problems, components: n, area: area * RES * RES * D.frameHeight, ax: ax * RES * RES * D.frameHeight, feet };
 }
-import { createCyclesEngine } from '../js/cycles-engine.js';
-import * as S from '../js/cycles-styles.js';
+// ---- independent balance from the pixels vs the model
+export function rasterBalance(s, rs) {
+  const H = D.frameHeight, pitch = P.BALANCE.pitch, n = s.layers.length;
+  let m = 0, mx = 0, md = 0; const pts = [];
+  rs.forEach((r, i) => {
+    const dc = i * pitch + H / 2;
+    m += r.area; mx += r.ax; md += r.area * dc;
+    for (const [a, b] of r.feet) pts.push({ x: a, d: i * pitch }, { x: b, d: i * pitch }, { x: a, d: i * pitch + H }, { x: b, d: i * pitch + H });
+  });
+  const rodLen = (n - 1) * pitch + H, rodV = (D.anchorHole - 0.2) ** 2 * rodLen;
+  for (const a of s.anchors) { m += rodV; mx += rodV * a.x; md += rodV * rodLen / 2; }
+  const c = { x: mx / m, d: md / m };
+  // convex hull (gift wrap) + signed distance
+  const p = [...pts].sort((a, b) => a.x - b.x || a.d - b.d), cr = (o, a, b) => (a.x - o.x) * (b.d - o.d) - (a.d - o.d) * (b.x - o.x);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  const h = lo.slice(0, -1).concat(up.slice(0, -1));
+  if (h.length < 3) return -Infinity;
+  let mg = Infinity;
+  for (let k = 0; k < h.length; k++) { const a = h[k], b = h[(k + 1) % h.length], L = Math.hypot(b.x - a.x, b.d - a.d); mg = Math.min(mg, ((b.x - a.x) * (c.d - a.d) - (b.d - a.d) * (c.x - a.x)) / L); }
+  return mg;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+function main() {
+
 const e = createCyclesEngine();
 const N = +process.argv[2] || 300;
-// --styles: rotate through every depth plan x color plan x overlap target
+// --styles: rotate through every depth plan x color plan x overlap target x leg mode
 const STYLED = process.argv.includes('--styles');
 const combos = [];
-for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(S.COLOR_PLANS)) for (const overlap of Object.keys(S.OVERLAP_TARGETS)) combos.push({ depth, color, overlap });
-let layers = 0, bad = 0, mismatch = 0; const probs = {}; const badSeeds = [];
+for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(S.COLOR_PLANS)) for (const overlap of Object.keys(S.OVERLAP_TARGETS)) for (const legs of Object.keys(S.LEG_MODES)) combos.push({ depth, color, overlap, legs });
+let layers = 0, bad = 0, mismatch = 0, nearTouch = 0, sculptures3 = 0, tipping = 0, balMismatch = 0, worstDiff = 0; const probs = {}; const badSeeds = [];
 const t0 = Date.now();
 for (let k = 1; k <= N; k++) {
   const seed = k * 104729 + 17;
-  const s = STYLED
-    ? S.generateStyled(e, { seed, accept: P.checkLayer }, combos[k % combos.length])
-    : e.generateSculpture({ seed, accept: P.checkLayer });
+  // the viewer's path: generateStyled (default style = plain generation + tip rejection)
+  const s = S.generateStyled(e, { seed, accept: P.checkLayer }, STYLED ? combos[k % combos.length] : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
   const chk = P.checkSculpture(s);
+  const rs = [];
   s.layers.forEach((L, i) => {
     layers++;
-    const r = rasterCheck(s, i);
+    const r = rasterCheck(s, i); rs.push(r);
     if (r.problems.length) { bad++; r.problems.forEach(p => probs[p] = (probs[p] || 0) + 1); if (badSeeds.length < 8) badSeeds.push(`${seed} L${i + 1}: ${[...new Set(r.problems)].join(', ')}`); }
-    if (r.pieces !== chk.layers[i].pieces) { mismatch++; if (badSeeds.length < 8) badSeeds.push(`${seed} L${i + 1}: pieces raster ${r.pieces} vs check ${chk.layers[i].pieces}`); }
+    // the checker seeing MORE parts than the pixels is the safe side (e.g. two frames
+    // 0.03 mm apart: separate solids in OpenSCAD, joined at 0.1 mm pixel size);
+    // the checker seeing FEWER parts would be optimistic, and fails the run
+    if (r.pieces > chk.layers[i].pieces) { mismatch++; if (badSeeds.length < 8) badSeeds.push(`${seed} L${i + 1}: pieces raster ${r.pieces} vs check ${chk.layers[i].pieces}`); }
+    else if (r.pieces < chk.layers[i].pieces) nearTouch++;
   });
+  if (s.layers.length >= 3) {
+    sculptures3++;
+    const rm = rasterBalance(s, rs), mm = chk.balance.margin;
+    if (rm < 0) { tipping++; if (badSeeds.length < 8) badSeeds.push(`${seed}: tips over by the pixel balance (${rm.toFixed(1)} mm)`); }
+    worstDiff = Math.max(worstDiff, Math.abs(rm - mm));
+    if (mm > rm + 1.0) { balMismatch++; if (badSeeds.length < 8) badSeeds.push(`${seed}: model claims more margin than the pixels: ${mm.toFixed(1)} vs ${rm.toFixed(1)} mm`); }
+  }
 }
 console.log(`${N} sculptures / ${layers} layers in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
-console.log(`layers failing the pixel test: ${bad}; piece-count mismatches vs structure check: ${mismatch}`);
+console.log(`layers failing the pixel test: ${bad}; checker more optimistic than the pixels: ${mismatch} (stricter, near-touching frames: ${nearTouch})`);
+console.log(`balance (${sculptures3} sculptures): tipping by the pixel balance ${tipping}; model more optimistic than pixels: ${balMismatch} (worst ${worstDiff.toFixed(2)} mm)`);
 console.log('problems:', probs); badSeeds.forEach(x => console.log('  ', x));
+}

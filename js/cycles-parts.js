@@ -288,6 +288,8 @@ export function sculptureToJSON(s, settings = {}) {
         lensScale: s.lensScale,
         layerGap: settings.layerGap ?? DIMS.layerGap,
         ...(s.style ? { style: s.style, frontView: s.front } : {}),
+        ...(s.legs ? { legs: s.legs, prune: s.prune } : {}),
+        balance: (() => { const b = sculptureBalance(s); return { tipMarginMm: +b.margin.toFixed(2), centerOfGravity: b.com, feet: b.feet.length }; })(),
         dimensions: DIMS,
         anchors: anchorsOf(s),
         layers: s.layers.map((l, i) => ({
@@ -324,6 +326,7 @@ export function sculptureFromJSON(data) {
         groundY: ws.groundY || height / 2,
         lensScale: data.lensScale || 1,
         ...(data.style ? { style: data.style, front: data.frontView } : {}),
+        ...(data.legs ? { legs: data.legs, prune: data.prune } : {}),
         anchors: data.anchors.map(a => ({ x: a.position.x, y: a.position.y, radius: a.radius })),
         layers: data.layers.map((l, i) => ({
             index: i,
@@ -805,7 +808,15 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
  *  - no leg ends in the air (a leg must start on a frame and end on the ground/in a U)
  * Returns { ok, reasons[], floatingRings, unheldRings, looseAnchors, danglingLegs, lowRings, pieces }
  */
-export function checkLayer(layer, anchors, groundY) {
+/**
+ * opts.support (used by the Lean / Minimal leg pruning, CYCLES_RULES rule 15):
+ *   { outer: true|false, anchorsTotal: n }
+ *   - a piece may have no foot only if it holds all n anchors (held by every rod;
+ *     a part on one or two rods rocks - Mark tried it);
+ *   - an outer layer (front or back) must still have at least one foot.
+ * Without opts.support every piece must reach the floor itself (classic).
+ */
+export function checkLayer(layer, anchors, groundY, opts = {}) {
     const reasons = [];
     const empty = { floatingRings: [], unheldRings: [], looseAnchors: [], danglingLegs: [], lowRings: [], pieces: 0 };
     if (!layer.rings || !layer.rings.length) return { ok: false, reasons: ['empty layer'], ...empty };
@@ -815,13 +826,18 @@ export function checkLayer(layer, anchors, groundY) {
     const a = analyzeLayer(layer, anchors, groundY, { multiLayer: false, framesGround: false });
     const pieces = a.components.filter(c => c.rings.length);
     const floatingRings = pieces.filter(c => !c.anchors.length).flatMap(c => c.rings);
-    const unheldRings = pieces.filter(c => !c.grounded).flatMap(c => c.rings);
+    const sup = opts.support;
+    const carried = (c) => !c.grounded && sup && c.anchors.length >= sup.anchorsTotal;
+    const unheld = pieces.filter(c => !c.grounded && !carried(c));
+    const unheldRings = unheld.flatMap(c => c.rings);
+    const noFeet = sup && sup.outer && !pieces.some(c => c.grounded);
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
     if (lowRings.length) reasons.push(`${plural(lowRings.length, 'frame')} on the ground`);
     if (a.looseAnchors.length) reasons.push(`${plural(a.looseAnchors.length, 'floating anchor')}`);
     if (floatingRings.length) reasons.push(`${plural(floatingRings.length, 'floating lens')}`.replace('lenss', 'lenses'));
-    if (unheldRings.length) reasons.push(`${plural(pieces.filter(c => !c.grounded).length, 'piece')} without legs`);
+    if (unheldRings.length) reasons.push(`${plural(unheld.length, 'piece')} without legs${sup ? ' (and not on all 3 rods)' : ''}`);
+    if (noFeet) reasons.push('front/back layer without feet');
     if (a.danglingLegs.length) reasons.push(`${plural(a.danglingLegs.length, 'leg end')} in the air`);
     const crowded = crowdedLegs(layer, groundY);
     if (crowded.length) reasons.push(`${plural(crowded.length, 'leg pair')} fused into a thick bar`);
@@ -836,7 +852,13 @@ export function checkLayer(layer, anchors, groundY) {
         lowRings,
         crowdedLegs: crowded,
         pieces: pieces.length,
+        carried: pieces.filter(carried).length,
     };
+}
+
+/** Support rules for layer i of n (outer = front or back). */
+export function supportFor(i, n, anchors) {
+    return { outer: i === 0 || i === n - 1, anchorsTotal: anchors.length };
 }
 
 /**
@@ -860,6 +882,117 @@ export function crowdedLegs(layer, groundY, minCenter = 2.4) {
 }
 
 export function checkSculpture(s) {
-    const layers = s.layers.map(l => checkLayer(l, s.anchors, s.groundY));
-    return { layers, ok: layers.every(r => r.ok) };
+    const pruned = s.legs && s.legs !== 'classic';
+    const n = s.layers.length;
+    const layers = s.layers.map((l, i) => checkLayer(l, s.anchors, s.groundY,
+        pruned ? { support: supportFor(i, n, s.anchors) } : {}));
+    const balance = sculptureBalance(s);
+    return { layers, balance, ok: layers.every(r => r.ok) && (n < 3 || balance.margin >= 0) };
+}
+
+// ---------------------------------------------------------------------------
+// Balance (CYCLES_RULES rule 15). The square rods lock every anchor, so the
+// assembled layers are one rigid body: it stands if its center of gravity,
+// seen from above, is inside the footprint of ALL feet of all layers.
+// x = across the piece (homebase x), d = depth behind the front face.
+// ---------------------------------------------------------------------------
+export const BALANCE = { pitch: DIMS.layerPitch, footHalf: 0.5 };
+
+function hull(pts) {   // monotone chain, counter-clockwise
+    const p = [...pts].sort((a, b) => a.x - b.x || a.d - b.d);
+    if (p.length < 3) return p;
+    const cross = (o, a, b) => (a.x - o.x) * (b.d - o.d) - (a.d - o.d) * (b.x - o.x);
+    const lo = [], up = [];
+    for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (const q of p.slice().reverse()) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+
+/** Volume (mm^3) and its x-moment for one layer, from the printed geometry. */
+export function layerMass(layer, groundY, anchors) {
+    const D = DIMS, H = D.frameHeight, cd = D.channelDepth;
+    const g = layerGeometry(layer, groundY);
+    let m = 0, mx = 0;
+    const add = (v, x) => { m += v; mx += v * x; };
+    for (const f of g.frames) {
+        const ro = f.r, rh = f.r - D.frameWall, rc = f.r - D.channelInset;
+        add(Math.PI * (ro * ro - rh * rh) * cd + Math.PI * (ro * ro - rc * rc) * (H - cd), f.x);   // frame
+        add(Math.PI * (rc * rc - rh * rh) * cd, f.x);                                                // retaining ring
+    }
+    // legs and U's count only outside the frames (inset 0): where they cross a frame
+    // band the frame already holds that material, and inside an opening there is none
+    // legs on the same line (e.g. two bridges from one attachment point) print as one
+    const lines = new Map();
+    for (const l of g.legs) {
+        const key = (l.x0 + l.w / 2).toFixed(2);
+        if (!lines.has(key)) lines.set(key, { x: l.x0 + l.w / 2, w: l.w, iv: [] });
+        lines.get(key).iv.push(...clipLegToHoles(l, g.frames, 0));
+    }
+    for (const { x, w, iv } of lines.values()) {
+        iv.sort((p, q) => p[0] - q[0]);
+        let len = 0, cs = -Infinity, ce = -Infinity;
+        for (const [s0, s1] of iv) {
+            if (s0 > ce) { if (ce > cs) len += ce - cs; cs = s0; ce = s1; } else ce = Math.max(ce, s1);
+        }
+        if (ce > cs) len += ce - cs;
+        add(w * len * H, x);
+    }
+    for (const a of g.arcs) {
+        const ro = a.r + D.legWidth / 2, ri = Math.max(0, a.r - D.legWidth / 2);
+        const keep = clipArcToHoles(a, g.frames, 360, 0).reduce((s0, [t0, t1]) => s0 + (t1 - t0), 0) / Math.PI;
+        add(0.5 * Math.PI * (ro * ro - ri * ri) * H * keep, a.cx);
+    }
+    const aR = D.anchorDiameter / 2;
+    for (const a of anchors) add((Math.PI * aR * aR - D.anchorHole * D.anchorHole) * H, a.x);
+    return { m, mx };
+}
+
+/** Feet of one layer on the floor plane: [{x0, x1}] across the piece. */
+export function layerFeet(layer, groundY) {
+    const g = layerGeometry(layer, groundY), F = floorY(groundY), feet = [];
+    for (const l of g.legs) {
+        const pieces = clipLegToHoles(l, g.frames);
+        if (pieces.some(([, e]) => e >= F - 0.01)) feet.push({ x0: l.x0, x1: l.x0 + l.w, src: l.src });
+    }
+    for (const a of g.arcs) {
+        if (a.cy + a.r + DIMS.legWidth / 2 < F - 0.01) continue;
+        if (!clipArcToHoles(a, g.frames).some(([t0, t1]) => t0 <= Math.PI / 2 && t1 >= Math.PI / 2)) continue;
+        const w = a.r <= DIMS.legWidth / 2 ? a.r + DIMS.legWidth / 2 : BALANCE.footHalf;   // solid foot vs. round U bottom
+        feet.push({ x0: a.cx - w, x1: a.cx + w, src: a.src });
+    }
+    return feet;
+}
+
+/**
+ * margin = how far (mm) the center of gravity sits inside the footprint of all
+ * feet (negative = it tips). Also returns the footprint for drawing.
+ */
+export function sculptureBalance(s) {
+    const D = DIMS, H = D.frameHeight, n = s.layers.length;
+    let m = 0, mx = 0, md = 0;
+    const pts = [], feet = [];
+    s.layers.forEach((L, i) => {
+        const d0 = i * BALANCE.pitch, dc = d0 + H / 2;
+        const lm = layerMass(L, s.groundY, s.anchors);
+        m += lm.m; mx += lm.mx; md += lm.m * dc;
+        for (const f of layerFeet(L, s.groundY)) {
+            feet.push({ ...f, layer: i, d0, d1: d0 + H });
+            pts.push({ x: f.x0, d: d0 }, { x: f.x1, d: d0 }, { x: f.x0, d: d0 + H }, { x: f.x1, d: d0 + H });
+        }
+    });
+    // the rods: 2.6 mm square stock through every anchor, front to back
+    const rodLen = (n - 1) * BALANCE.pitch + H, rodV = (D.anchorHole - 0.2) ** 2 * rodLen;
+    for (const a of s.anchors) { m += rodV; mx += rodV * a.x; md += rodV * rodLen / 2; }
+    const com = { x: mx / m, d: md / m };
+    const hp = hull(pts);
+    let margin = -Infinity;
+    if (hp.length >= 3) {
+        margin = Infinity;
+        for (let k = 0; k < hp.length; k++) {
+            const a = hp[k], b = hp[(k + 1) % hp.length];
+            const ex = b.x - a.x, ed = b.d - a.d, len = Math.hypot(ex, ed);
+            margin = Math.min(margin, (ex * (com.d - a.d) - ed * (com.x - a.x)) / len);   // >0 inside (CCW)
+        }
+    }
+    return { margin, com, hull: hp, feet, mass: m, depth: rodLen };
 }
