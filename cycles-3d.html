@@ -117,7 +117,7 @@
             <button id="btnAuto" title="A">Auto: off (A)</button>
             <button id="btnFav" title="F">★ Favorite (F)</button>
             <button id="btnRender" title="R" style="background:#2d4a6b;border-color:#4b78a8;color:#fff">Rendered view (R)</button>
-            <button id="btnStudioPNG" title="1536 x 1920">Studio PNG ↓</button>
+            <button id="btnStudioPNG" title="1536 x 1920 portrait, framed like the C4D renders">Studio PNG 4:5 ↓</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -272,7 +272,7 @@
             <button id="btnJSON">Sculpture JSON</button>
             <button id="btnSCAD">OpenSCAD (.scad)</button>
             <button id="btnSVG">Lens SVGs (.zip)</button>
-            <button id="btnPNG">PNG image</button>
+            <button id="btnPNG" title="Exactly what is on screen (rendered view at 2x, or the live view)">PNG (as shown)</button>
             <button id="btnLoad" class="wide">Load JSON…</button>
         </div>
         <input type="file" id="fileInput" accept=".json" style="display:none">
@@ -863,8 +863,19 @@ function updateExplode() {
 }
 
 // ------------------------------------------------------------------ camera
+// Put the live camera where the rendered view's camera is (same lens, height and aim).
+function matchStudioCamera() {
+    if (!sculpture) return;
+    const { cam, target } = studioCamera(sculpture, view.clientWidth / Math.max(1, view.clientHeight));
+    camera.fov = cam.fov; camera.updateProjectionMatrix();
+    camera.position.copy(cam.position);
+    controls.target.copy(target);
+    controls.update();
+    key.target.position.copy(target);
+}
 function frameCamera(mode = 'angle') {
     if (!sculpture) return;
+    if (camera.fov !== 32) { camera.fov = 32; camera.updateProjectionMatrix(); }
     const n = sculpture.layers.length;
     const depth = (n - 1) * layerPitch() * state.explode;
     const target = new THREE.Vector3(0, 0, -depth / 2);
@@ -1153,7 +1164,15 @@ function download(name, data, type = 'text/plain') {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
-function pngBlob() {
+// PNG = exactly what is on screen: the rendered view (re-rendered at 2x, same
+// framing and aspect) if it is showing, otherwise the live view as orbited.
+async function pngBlob() {
+    if (stillOn) {
+        renderStudioTo(Math.round(view.clientWidth * 2), Math.round(view.clientHeight * 2));
+        const blob = await new Promise(res => studioRenderer().domElement.toBlob(res, 'image/png'));
+        showStill();
+        return blob;
+    }
     renderer.render(scene, camera);
     return new Promise(res => renderer.domElement.toBlob(res, 'image/png'));
 }
@@ -1186,8 +1205,9 @@ function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
     const midZ = layerZ(s.layers.length - 1) / 2;
     const cam = new THREE.PerspectiveCamera(STUDIO.fov, aspect, 10, 2_000_000);
     cam.position.set(cx, -P.floorY(s.groundY) + camH, midZ + dist);
-    cam.lookAt(cx, -P.floorY(s.groundY) + camH + Math.tan(pitch) * dist, midZ);
-    return { cam, dist };
+    const target = new THREE.Vector3(cx, -P.floorY(s.groundY) + camH + Math.tan(pitch) * dist, midZ);
+    cam.lookAt(target);
+    return { cam, dist, target };
 }
 
 // Floor tint for the still, in screen space: the exact curve measured down the
@@ -1293,7 +1313,7 @@ function showStill() {
     studioRenderer().domElement.style.display = 'block';
     $('stillHint').classList.add('on');
     stillOn = true;
-    frameCamera('front');          // orbiting starts from the same front view
+    matchStudioCamera();           // orbiting starts from exactly the rendered view
 }
 function hideStill() {
     if (!stillOn) return;
@@ -1553,7 +1573,7 @@ const hashSeed = parseInt((location.hash.match(/seed=(\d+)/) || [])[1], 10);
 readStyleHash(); syncStyleControls();
 generate(hashSeed > 0 ? hashSeed : randomSeed());
 animate();
-window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure, studioPNG, showStill, frameCamera };
+window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure, studioPNG, showStill, frameCamera, pngBlob, matchStudioCamera, get stillOn() { return stillOn; } };
 </script>
 </body>
 </html>
