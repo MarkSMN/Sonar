@@ -312,6 +312,8 @@
         <div class="section-title">Favorites <button id="btnClearFavs" style="padding:2px 6px;font-size:9px">clear</button></div>
         <div id="favs"></div>
         <div id="favsEmpty">Press F to save the current sculpture here.</div>
+        <div class="btns" style="margin-top:6px"><button id="btnFavSheet" title="One HTML file: an image, seed and details for every favorite, plus a full backup">Save sheet (.html)</button><button id="btnFavRestore" title="Bring favorites back from a saved sheet or backup">Restore…</button></div>
+        <input type="file" id="favRestoreInput" accept=".html,.htm,.json" style="display:none">
         <div class="btns" style="margin-top:6px"><button class="wide" id="btnBreed" disabled>Breed: pick 1-2 parents (♥)</button></div>
         <div class="help" id="breedHelp">♥ a favorite to make it a parent. Two parents: a sheet of 12 offspring. One parent: it breeds with what's on screen. A child takes each Style setting from one parent or the other (with the odd mutation), one parent's anchors, often one of its frames, and one parent's palette.</div>
     </div>
@@ -1255,11 +1257,7 @@ function snapshotPNG(size = 180) {
 }
 function addFavorite() {
     if (!sculpture) return;
-    const favs = safeStorage.get(FAV_KEY, []);
-    favs.unshift({ seed: sculpture.seed, thumb: snapshotPNG(), json: P.sculptureToJSON(sculpture, { layerGap: state.layerGap }), saved: uniqueStamp() });
-    if (favs.length > 48) favs.length = 48;
-    if (!safeStorage.set(FAV_KEY, favs)) { toast('Could not save (browser storage blocked or full)'); return; }
-    renderFavs();
+    pushFavorite(sculpture, snapshotPNG());
     toast(`★ Saved seed ${sculpture.seed}`);
 }
 const parents = new Set();     // favorites (by saved time) chosen as breeding parents
@@ -1294,7 +1292,100 @@ $('favs').addEventListener('click', (e) => {
     const f = favs[+el.dataset.i];
     if (f) loadSculptureData(f.json, `favorite ${f.seed}`);
 });
-$('btnClearFavs').onclick = () => { if (confirm('Remove all favorites?')) { safeStorage.set(FAV_KEY, []); renderFavs(); } };
+// Favorites are never dropped: if the browser's storage is full, say so.
+function pushFavorite(s, thumb) {
+    const favs = safeStorage.get(FAV_KEY, []);
+    favs.unshift({ seed: s.seed, thumb, json: P.sculptureToJSON(s, { layerGap: state.layerGap }), saved: uniqueStamp() });
+    if (!safeStorage.set(FAV_KEY, favs)) { toast('Browser storage is full: Save sheet (.html) to keep these, then remove some'); return false; }
+    renderFavs();
+    return true;
+}
+// The favorites sheet: a single HTML file with a studio image, seed and details
+// of every favorite. It carries every favorite's full data too, so Restore… (or
+// any copy of the file) brings them all back exactly, bred ones included.
+const esc = (v) => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function favDetails(s, json) {
+    const st = s.style || {};
+    const name = (tbl, k) => (tbl[k] && tbl[k].name) || k;
+    const pal = s.palette || [...new Set(s.layers.map(l => l.palette).filter(Boolean))].join(' / ');
+    const lenses = s.layers.reduce((a, l) => a + l.rings.length, 0);
+    const rows = [
+        ['Size', `${(engine.WORKSPACES[s.workspace] && engine.WORKSPACES[s.workspace].name) || s.workspace} · ${s.layers.length} layers · ${lenses} lenses`],
+        ['Palette', pal ? pal.split(' / ').map(k => (engine.COLOR_PALETTES[k] && engine.COLOR_PALETTES[k].name) || k).join(' / ') : '—'],
+    ];
+    if (s.style) rows.push(['Style', [name(S.LAYOUTS, st.layout || 'homebase'), name(S.DEPTH_PLANS, st.depth), name(S.COLOR_PLANS, st.color),
+        'legs ' + name(S.LEG_MODES, st.legs || 'classic'), st.suspend && st.suspend !== 'none' ? 'suspended ' + name(S.SUSPEND_MODES, st.suspend) : ''].filter(Boolean).join(' · ')]);
+    if (s.recolor) rows.push(['Recolor', `#${s.recolor}`]);
+    if (s.parents) rows.push(['Bred from', s.parents.join(' × ') + (s.keptFrame ? ` (kept frame ${s.keptFrame})` : '')]);
+    return rows;
+}
+async function saveFavoritesSheet() {
+    const favs = safeStorage.get(FAV_KEY, []);
+    if (!favs.length) { toast('No favorites yet (press F)'); return; }
+    toast(`Rendering ${favs.length} favorites…`);
+    const cards = [];
+    for (const f of favs) {
+        await new Promise(r => setTimeout(r, 0));
+        let img = f.thumb, rows = [];
+        try {
+            const s = P.sculptureFromJSON(f.json);
+            img = thumbOf(s, 480, 600);
+            rows = favDetails(s, f.json);
+        } catch (err) { console.warn('sheet: could not render', f.seed, err); }
+        const date = new Date(f.saved).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+        cards.push(`<figure><img src="${img}" alt="seed ${esc(f.seed)}"><figcaption><b>${esc(f.seed)}</b><i>saved ${esc(date)}</i>
+<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></figcaption></figure>`);
+    }
+    const today = new Date();
+    const stamp = today.toISOString().slice(0, 10);
+    const backup = JSON.stringify({ kind: 'cycles3d-favorites', version: 1, exported: today.toISOString(), favorites: favs }).replace(/</g, '\\u003c');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cycles favorites ${stamp}</title><style>
+body{margin:0;padding:32px 24px;background:#fff;color:#222;font:13px/1.45 -apple-system,Helvetica,Arial,sans-serif}
+h1{font-size:20px;font-weight:600;margin:0 0 4px}p.sub{color:#777;margin:0 0 24px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:24px}
+figure{margin:0;break-inside:avoid}img{width:100%;display:block;border:1px solid #e4e4e4}
+figcaption{padding-top:8px}figcaption b{font-size:17px;font-variant-numeric:tabular-nums;margin-right:8px}figcaption i{color:#999;font-style:normal;font-size:11px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:6px 0 0;font-size:11px}dt{color:#999}dd{margin:0}
+footer{margin-top:32px;color:#999;font-size:11px}
+@media print{body{padding:0}main{grid-template-columns:repeat(3,1fr);gap:16px}}
+</style></head><body>
+<h1>Cycles favorites</h1><p class="sub">${favs.length} sculptures · saved ${esc(today.toLocaleString())}</p>
+<main>${cards.join('\n')}</main>
+<footer>This file is also a full backup. To bring these favorites back, open the Cycles 3D builder, go to Favorites and press <b>Restore…</b>, then choose this file.</footer>
+<script type="application/json" id="cycles3d-favorites">${backup}</` + `script></body></html>`;
+    download(`cycles-favorites-${stamp}.html`, html, 'text/html');
+    toast(`Saved a sheet of ${favs.length} favorites`);
+}
+function restoreFavorites(text) {
+    let data;
+    const m = text.match(/<script type="application\/json" id="cycles3d-favorites">([\s\S]*?)<\/script>/);
+    try { data = JSON.parse(m ? m[1] : text); } catch { toast('That file has no favorites in it'); return; }
+    const list = Array.isArray(data) ? data : data && data.favorites;
+    if (!Array.isArray(list)) {
+        if (data && data.layers) { const s = P.sculptureFromJSON(data); if (pushFavorite(s, thumbOf(s, 180, 180))) toast('Added 1 sculpture to favorites'); }
+        else toast('That file has no favorites in it');
+        return;
+    }
+    const favs = safeStorage.get(FAV_KEY, []);
+    const have = new Set(favs.map(f => f.saved));
+    const add = list.filter(f => f && f.json && !have.has(f.saved));
+    const merged = favs.concat(add).sort((a, b) => b.saved - a.saved);
+    if (!safeStorage.set(FAV_KEY, merged)) { toast('Browser storage is full: could not restore'); return; }
+    renderFavs();
+    toast(add.length ? `Restored ${add.length} favorite${add.length > 1 ? 's' : ''}${list.length > add.length ? ` (${list.length - add.length} already here)` : ''}` : 'All of those are already in your favorites');
+}
+$('btnFavSheet').onclick = saveFavoritesSheet;
+$('btnFavRestore').onclick = () => $('favRestoreInput').click();
+$('favRestoreInput').onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const r = new FileReader();
+    r.onload = () => restoreFavorites(String(r.result));
+    r.readAsText(file);
+    e.target.value = '';
+};
+$('btnClearFavs').onclick = () => { if (confirm('Remove all favorites? (Save sheet first if you want to keep them.)')) { safeStorage.set(FAV_KEY, []); renderFavs(); } };
 
 // ------------------------------------------------------------------ export
 const baseName = () => `cycles3d_${sculpture.seed}`;
@@ -1585,12 +1676,8 @@ function bind() {
         if (star !== undefined) {
             const s = sheetItems[+star];
             if (!s) return;
-            const favs = safeStorage.get(FAV_KEY, []);
             const img = e.target.parentElement.querySelector('img');
-            favs.unshift({ seed: s.seed, thumb: img ? img.src : '', json: P.sculptureToJSON(s, { layerGap: state.layerGap }), saved: uniqueStamp() });
-            if (favs.length > 48) favs.length = 48;
-            safeStorage.set(FAV_KEY, favs); renderFavs();
-            e.target.textContent = '★';
+            if (pushFavorite(s, img ? img.src : '')) e.target.textContent = '★';
             return;
         }
         const cell = e.target.closest('.cell');
