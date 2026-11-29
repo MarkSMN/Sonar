@@ -161,6 +161,7 @@
         <div class="row">
             <label>Lenses</label>
             <select class="grow" id="lensLook">
+                <option value="filter" selected>Color filter (mixes)</option>
                 <option value="glass">Tinted acrylic</option>
                 <option value="iridescent">Iridescent plexi</option>
                 <option value="flat">Flat color (fast)</option>
@@ -190,6 +191,13 @@
         <label class="check"><input type="checkbox" id="showLenses" checked> Lenses</label>
         <label class="check"><input type="checkbox" id="showRods" checked> 3" rods</label>
         <label class="check"><input type="checkbox" id="showRings" checked> Retaining rings</label>
+        <div class="row">
+            <label>Tint</label>
+            <input class="grow" type="range" id="tint" min="0.5" max="4" step="0.1" value="1.2" title="How strongly each lens filters light">
+            <span class="val" id="tintVal">1.2</span>
+        </div>
+        <label class="check"><input type="checkbox" id="coloredLight" checked> Colored light on wall + floor</label>
+        <label class="check"><input type="checkbox" id="showWall" checked> Wall behind</label>
         <label class="check"><input type="checkbox" id="showFloor" checked> Floor + shadow</label>
         <label class="check"><input type="checkbox" id="turntable"> Turntable</label>
         <label class="check"><input type="checkbox" id="darkBg"> Dark background</label>
@@ -255,12 +263,13 @@ const state = {
     palettes: [null, null, null],
     locked: [false, false, false],
     highlight: false, showRings: true,
-    lensLook: 'glass',
+    lensLook: 'filter',
     frameScheme: 'black',          // matches the 2D builder
     frameColors: ['#222222', '#222222', '#222222'],
     explode: 1,
     layerGap: D.layerGap,
-    showLenses: true, showRods: true, showFloor: true,
+    showLenses: true, showRods: true, showFloor: true, showWall: true,
+    tint: 1.2, coloredLight: true, wallGap: 45,
     turntable: false, darkBg: false,
     auto: false, autoSecs: 4,
 };
@@ -306,7 +315,7 @@ const key = new THREE.DirectionalLight(0xffffff, 2.2);
 key.position.set(160, 320, 260);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
-Object.assign(key.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 10, far: 1200 });
+Object.assign(key.shadow.camera, { left: -320, right: 320, top: 320, bottom: -320, near: 10, far: 1400 });
 key.shadow.bias = -0.0004;
 scene.add(key, key.target);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x887766, 0.5));
@@ -319,6 +328,43 @@ floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
 
+const wall = new THREE.Mesh(
+    new THREE.PlaneGeometry(4000, 2000),
+    new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 0.95 })
+);
+wall.receiveShadow = true;
+scene.add(wall);
+
+// Colored light: real filters multiply the light passing through them, so each
+// lens is drawn with multiply blending (dst * lensColor). Multiplication is
+// order-independent, so overlapping lenses mix like stacked gels
+// (yellow x blue = green) whichever is in front.
+const MULTIPLY = {
+    transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+    blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+};
+function filterColor(hex, strength) {
+    // linear-light transmission of a filter: color^strength (thicker / denser gel)
+    const c = new THREE.Color(hex);
+    return new THREE.Color(Math.pow(c.r, strength), Math.pow(c.g, strength), Math.pow(c.b, strength));
+}
+
+// Planar projection along the key light's direction (classic projected
+// shadow): flattens a lens onto the wall/floor where its light lands.
+function planeShadowMatrix(plane, toLight) {
+    const [a, b, c] = [plane.normal.x, plane.normal.y, plane.normal.z], d = plane.constant;
+    const [lx, ly, lz] = [toLight.x, toLight.y, toLight.z];
+    const dot = a * lx + b * ly + c * lz;
+    return new THREE.Matrix4().set(
+        dot - lx * a, -lx * b, -lx * c, -lx * d,
+        -ly * a, dot - ly * b, -ly * c, -ly * d,
+        -lz * a, -lz * b, dot - lz * c, -lz * d,
+        0, 0, 0, dot,
+    );
+}
+let lightProjections = [];   // { mesh, src, plane }
+
 let sculptureRoot = new THREE.Group();
 scene.add(sculptureRoot);
 const layerGroups = [];   // world placement per layer (for exploding without rebuild)
@@ -328,6 +374,7 @@ function applyBackground() {
     const c = state.darkBg ? 0x161616 : 0xEFECE6;
     scene.background = new THREE.Color(c);
     floor.material.color.set(state.darkBg ? 0x1d1d1d : 0xe4e0d8);
+    wall.material.color.set(state.darkBg ? 0x202020 : 0xf2efe9);
     document.body.classList.toggle('dark-bg', state.darkBg);
 }
 
@@ -430,9 +477,16 @@ function buildLayerLenses(layer) {
     for (const r of layer.rings) {
         const lr = r.radius - D.channelInset - 0.05;
         if (lr <= 0) continue;
-        const geo = new THREE.CylinderGeometry(lr, lr, t, SEG, 1);
-        geo.rotateX(Math.PI / 2);
-        geo.translate(r.x, r.y, D.channelDepth + t / 2);
+        let geo;
+        if (state.lensLook === 'filter') {
+            // one surface, so light is filtered exactly once per lens
+            geo = new THREE.CircleGeometry(lr, SEG);
+            geo.translate(r.x, r.y, D.channelDepth + t / 2);
+        } else {
+            geo = new THREE.CylinderGeometry(lr, lr, t, SEG, 1);
+            geo.rotateX(Math.PI / 2);
+            geo.translate(r.x, r.y, D.channelDepth + t / 2);
+        }
         if (!byColor.has(r.color)) byColor.set(r.color, []);
         byColor.get(r.color).push(flat(geo));
     }
@@ -441,11 +495,13 @@ function buildLayerLenses(layer) {
 
 const matCache = new Map();
 function lensMaterial(hex) {
-    const k = state.lensLook + hex;
+    const k = state.lensLook + hex + state.tint;
     if (matCache.has(k)) return matCache.get(k);
     const c = new THREE.Color(hex);
     let m;
-    if (state.lensLook === 'flat') {
+    if (state.lensLook === 'filter') {
+        m = new THREE.MeshBasicMaterial({ color: filterColor(hex, state.tint), ...MULTIPLY });
+    } else if (state.lensLook === 'flat') {
         m = new THREE.MeshStandardMaterial({ color: c, transparent: true, opacity: 0.62, roughness: 0.35, depthWrite: false, side: THREE.DoubleSide });
     } else {
         m = new THREE.MeshPhysicalMaterial({
@@ -469,7 +525,11 @@ function frameMaterial(hex) {
 }
 
 function disposeTree(obj) {
-    obj.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.__cached) o.material.dispose?.(); });
+    const seen = new Set();
+    obj.traverse(o => {
+        if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+        if (o.material && !o.material.__cached) o.material.dispose?.();
+    });
 }
 
 const layerPitch = () => state.layerGap + D.frameHeight;
@@ -505,7 +565,8 @@ function buildScene() {
         lensGroup.name = 'lenses';
         for (const { color, geo } of buildLayerLenses(layer)) {
             const m = new THREE.Mesh(geo, lensMaterial(color));
-            m.castShadow = state.lensLook !== 'flat';
+            // filters pass colored light instead of casting a black shadow
+            m.castShadow = state.lensLook !== 'flat' && state.lensLook !== 'filter';
             lensGroup.add(m);
         }
         lensGroup.visible = state.showLenses;
@@ -516,6 +577,51 @@ function buildScene() {
     buildRods();
     floor.position.y = -groundY - 0.02;
     floor.visible = state.showFloor;
+    placeWall();
+    buildLightProjections();
+}
+
+function placeWall() {
+    if (!sculpture) return;
+    const n = sculpture.layers.length;
+    wall.position.set(0, -sculpture.groundY + 1000, layerZ(n - 1) - D.frameHeight - state.wallGap);
+    wall.visible = state.showWall;
+}
+
+// Each filter lens gets a copy flattened onto the wall and the floor along the
+// light direction, multiply-blended so the colored light mixes where it overlaps.
+function buildLightProjections() {
+    lightProjections = [];
+    if (state.lensLook !== 'filter' || !state.coloredLight || !state.showLenses) return;
+    const planes = [];
+    if (state.showWall) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(wall.position.z + 0.25)));
+    if (state.showFloor) planes.push(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(floor.position.y + 0.25)));
+    const group = new THREE.Group();
+    group.name = 'coloredLight';
+    layerGroups.forEach(g => g.getObjectByName('lenses')?.children.forEach(src => {
+        for (const plane of planes) {
+            const m = new THREE.Mesh(src.geometry, src.material);
+            m.matrixAutoUpdate = false;
+            m.renderOrder = -1;
+            group.add(m);
+            lightProjections.push({ mesh: m, src, plane });
+        }
+    }));
+    sculptureRoot.add(group);
+    updateLightProjections();
+}
+
+function updateLightProjections() {
+    if (!lightProjections.length) return;
+    sculptureRoot.updateMatrixWorld(true);
+    const toLight = key.position.clone().sub(key.target.position).normalize();
+    const cache = new Map();
+    for (const p of lightProjections) {
+        let M = cache.get(p.plane);
+        if (!M) { M = planeShadowMatrix(p.plane, toLight); cache.set(p.plane, M); }
+        p.mesh.matrix.multiplyMatrices(M, p.src.matrixWorld);
+        p.mesh.matrixWorldNeedsUpdate = true;
+    }
 }
 
 function buildRods() {
@@ -538,7 +644,7 @@ function buildRods() {
 
 function updateExplode() {
     layerGroups.forEach((g, i) => { g.position.z = layerZ(i); });
-    if (sculpture) buildRods();
+    if (sculpture) { buildRods(); placeWall(); buildLightProjections(); }
 }
 
 // ------------------------------------------------------------------ camera
@@ -881,9 +987,13 @@ function bind() {
     };
     $('explode').oninput = (e) => { state.explode = +e.target.value; $('explodeVal').textContent = state.explode.toFixed(1) + '×'; updateExplode(); };
     $('layerGap').onchange = (e) => { const v = +e.target.value; if (v > 0) { state.layerGap = v; updateExplode(); updateInfo(); } };
-    $('showLenses').onchange = (e) => { state.showLenses = e.target.checked; layerGroups.forEach(g => { const l = g.getObjectByName('lenses'); if (l) l.visible = state.showLenses; }); };
+    $('showLenses').onchange = (e) => { state.showLenses = e.target.checked; buildScene(); };
+    $('tint').oninput = (e) => { $('tintVal').textContent = (+e.target.value).toFixed(1); };
+    $('tint').onchange = (e) => { state.tint = +e.target.value; buildScene(); };
+    $('coloredLight').onchange = (e) => { state.coloredLight = e.target.checked; buildScene(); };
+    $('showWall').onchange = (e) => { state.showWall = e.target.checked; buildScene(); };
     $('showRods').onchange = (e) => { state.showRods = e.target.checked; if (rodGroup) rodGroup.visible = state.showRods; };
-    $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; floor.visible = state.showFloor; };
+    $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; buildScene(); };
     $('turntable').onchange = (e) => { state.turntable = e.target.checked; controls.autoRotate = state.turntable; };
     $('darkBg').onchange = (e) => { state.darkBg = e.target.checked; applyBackground(); };
     $('showRings').onchange = (e) => { state.showRings = e.target.checked; buildScene(); };
