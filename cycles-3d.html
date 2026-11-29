@@ -151,6 +151,14 @@
     </div>
 
     <div class="section">
+        <div class="section-title">Structure</div>
+        <label class="check"><input type="checkbox" id="repair" checked> Auto-repair: add struts so it stands</label>
+        <label class="check"><input type="checkbox" id="tieAnchors" checked> Tie every anchor rod into every layer</label>
+        <label class="check"><input type="checkbox" id="highlight"> Highlight (H): <span style="color:#ff6b6b">problems</span> · <span style="color:#5aa9ff">added struts</span></label>
+        <div class="help">Each layer is checked as one printed piece: frames that touch are fused, legs and arcs join what they cross, and anchor rods tie layers together. A lens group must reach the ground or hang on a rod that does.</div>
+    </div>
+
+    <div class="section">
         <div class="section-title">Look</div>
         <div class="row">
             <label>Lenses</label>
@@ -218,7 +226,7 @@
         <div class="section-title">Keys</div>
         <div class="help">
             <b>Space</b> new · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
-            <b>1 2 3</b> lock layer · <b>E</b> explode · <b>T</b> turntable · <b>V</b> front view · <b>S</b> save bundle
+            <b>1 2 3</b> lock layer · <b>E</b> explode · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> front view · <b>S</b> save bundle
         </div>
     </div>
 </div>
@@ -247,6 +255,7 @@ const state = {
     legStrategies: [null, null, null],
     palettes: [null, null, null],
     locked: [false, false, false],
+    repair: true, tieAnchors: true, highlight: false,
     lensLook: 'glass',
     frameScheme: 'bone',
     frameColors: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -263,7 +272,9 @@ const FRAME_SCHEMES = {
     white: ['#FAFAF8', '#FAFAF8', '#FAFAF8'],
 };
 
-let sculpture = null;
+let sculpture = null;      // what is shown and exported (after structural repair)
+let rawSculpture = null;   // as generated / loaded
+let analysis = null;       // P.analyzeSculpture(sculpture)
 const history = [];
 let historyIndex = -1;
 
@@ -361,34 +372,51 @@ function anchorGeo() {
 }
 const flat = (g) => (g.index ? g.toNonIndexed() : g);
 
-function buildLayerStructure(layer, groundY) {
+// Returns { normal, strut, problem } merged geometries. With highlighting off,
+// everything goes in `normal`. `analysis` comes from P.analyzeSculpture.
+function buildLayerStructure(layer, groundY, analysis, highlight) {
     const g = P.layerGeometry(layer, groundY);
-    const parts = [];
-    for (const f of g.frames) {
+    const bins = { normal: [], strut: [], problem: [] };
+    const floating = new Set(highlight && analysis ? analysis.floatingRings : []);
+    const loose = new Set(highlight && analysis ? analysis.looseAnchors : []);
+    g.frames.forEach((f, k) => {
         const lower = annulusGeo(f.r, f.r - D.frameWall, D.channelDepth);
         lower.translate(f.x, f.y, 0);
         const upper = annulusGeo(f.r, f.r - D.channelInset, D.frameHeight - D.channelDepth);
         upper.translate(f.x, f.y, D.channelDepth);
-        parts.push(lower, upper);
-    }
+        bins[floating.has(k) ? 'problem' : 'normal'].push(lower, upper);
+    });
     for (const leg of g.legs) {
+        const bin = highlight && leg.src.startsWith('S') ? 'strut' : 'normal';
         for (const [s, e] of P.clipLegToHoles(leg, g.frames)) {
-            const b = new THREE.BoxGeometry(leg.w, e - s, D.frameHeight);
-            b.translate(leg.x0 + leg.w / 2, (s + e) / 2, D.frameHeight / 2);
-            parts.push(b);
+            const b = leg.horiz
+                ? new THREE.BoxGeometry(e - s, leg.h, D.frameHeight)
+                : new THREE.BoxGeometry(leg.w, e - s, D.frameHeight);
+            if (leg.horiz) b.translate((s + e) / 2, leg.y0 + leg.h / 2, D.frameHeight / 2);
+            else b.translate(leg.x0 + leg.w / 2, (s + e) / 2, D.frameHeight / 2);
+            bins[bin].push(b);
         }
     }
     for (const a of g.arcs) {
         const geo = halfAnnulusGeo(a.r, D.legWidth, D.frameHeight);
         geo.translate(a.cx, a.cy, 0);
-        parts.push(geo);
+        bins.normal.push(geo);
     }
-    for (const a of sculpture.anchors) {
+    sculpture.anchors.forEach((a, k) => {
         const geo = anchorGeo();
         geo.translate(a.x, a.y, 0);
-        parts.push(geo);
+        bins[loose.has(k) ? 'problem' : 'normal'].push(geo);
+    });
+    if (highlight && analysis) {
+        for (const d of analysis.danglingLegs) {
+            const s = new THREE.SphereGeometry(2.2, 16, 12);
+            s.translate(d.x, d.y, D.frameHeight / 2);
+            bins.problem.push(s);
+        }
     }
-    return parts.length ? mergeGeometries(parts.map(flat)) : null;
+    const out = {};
+    for (const [k, list] of Object.entries(bins)) out[k] = list.length ? mergeGeometries(list.map(flat)) : null;
+    return out;
 }
 
 function buildLayerLenses(layer) {
@@ -457,13 +485,17 @@ function buildScene() {
         const g = new THREE.Group();
         g.rotation.x = Math.PI;              // raw (x, y-down, z) -> world (x, y-up, -z)
         g.position.z = layerZ(i);
-        const structGeo = buildLayerStructure(layer, groundY);
-        if (structGeo) {
-            const mesh = new THREE.Mesh(structGeo, frameMaterial(state.frameColors[i] || '#EDEAE3'));
+        const geos = buildLayerStructure(layer, groundY, analysis?.layers[i], state.highlight);
+        const addMesh = (geo, mat, name) => {
+            if (!geo) return;
+            const mesh = new THREE.Mesh(geo, mat);
             mesh.castShadow = true; mesh.receiveShadow = true;
-            mesh.name = 'structure';
+            mesh.name = name;
             g.add(mesh);
-        }
+        };
+        addMesh(geos.normal, frameMaterial(state.frameColors[i] || '#EDEAE3'), 'structure');
+        addMesh(geos.strut, new THREE.MeshStandardMaterial({ color: 0x1f8fff, roughness: 0.4, emissive: 0x0a3a77 }), 'struts');
+        addMesh(geos.problem, new THREE.MeshStandardMaterial({ color: 0xff2a2a, roughness: 0.4, emissive: 0x660000 }), 'problems');
         const lensGroup = new THREE.Group();
         lensGroup.name = 'lenses';
         for (const { color, geo } of buildLayerLenses(layer)) {
@@ -529,7 +561,7 @@ function paletteChoices() {
 }
 
 function generate(seed, { pushHistory = true } = {}) {
-    const prev = sculpture;
+    const prev = rawSculpture;
     const anyLocked = prev && state.locked.slice(0, state.layerCount).some(Boolean) && prev.layers.length === state.layerCount && prev.workspace === state.workspace;
     const t0 = performance.now();
     const s = engine.generateSculpture({
@@ -550,9 +582,16 @@ function generate(seed, { pushHistory = true } = {}) {
     setSculpture(s, { pushHistory });
 }
 
+function applyStructure() {
+    if (!rawSculpture) return;
+    sculpture = state.repair ? P.repairSculpture(rawSculpture, { tieAnchors: state.tieAnchors }) : rawSculpture;
+    analysis = P.analyzeSculpture(sculpture, { requireAllAnchors: state.tieAnchors });
+}
+
 function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     const firstTime = !sculpture;
-    sculpture = s;
+    rawSculpture = s;
+    applyStructure();
     state.seed = s.seed;
     if (pushHistory) {
         history.splice(historyIndex + 1);
@@ -619,6 +658,20 @@ function swatches(layer) {
     return `<span class="swatches">${cols.map(c => `<i style="background:${c}" title="${P.colorName(c)}"></i>`).join('')}</span>`;
 }
 
+function structureLine(i) {
+    const a = analysis?.layers[i];
+    if (!a) return '';
+    const l = sculpture.layers[i];
+    const rods = sculpture.anchors.length - a.looseAnchors.length;
+    const struts = (l.struts || []).length;
+    const issues = [];
+    if (a.floatingRings.length) issues.push(`${a.floatingRings.length} floating lens${a.floatingRings.length > 1 ? 'es' : ''}`);
+    if (a.danglingLegs.length) issues.push(`${a.danglingLegs.length} dangling leg end${a.danglingLegs.length > 1 ? 's' : ''}`);
+    if (state.tieAnchors && a.looseAnchors.length) issues.push(`${a.looseAnchors.length} loose anchor${a.looseAnchors.length > 1 ? 's' : ''}`);
+    const head = issues.length ? `<span style="color:#ff6b6b">⚠ ${issues.join(', ')}</span>` : `<span style="color:#7bd88f">✓ stands</span>`;
+    return `${head} · rods ${rods}/${sculpture.anchors.length}${struts ? ` · <span style="color:#5aa9ff">+${struts} strut${struts > 1 ? 's' : ''}</span>` : ''}`;
+}
+
 function updateInfo() {
     if (!sculpture) return;
     for (let i = 0; i < MAX_LAYERS; i++) {
@@ -631,7 +684,7 @@ function updateInfo() {
         btn.textContent = state.locked[i] ? 'Locked' : 'Lock';
         const l = sculpture.layers[i];
         $(`layerInfo${i}`).innerHTML = l
-            ? `${l.strategy} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}`
+            ? `${l.strategy} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
             : '';
     }
     $('seedInput').value = sculpture.seed;
@@ -639,7 +692,9 @@ function updateInfo() {
     $('hudInfo').innerHTML =
         `seed ${sculpture.seed}${sculpture.lockedFrom ? ' (+ locked layers)' : ''}<br>` +
         `${sculpture.width}×${sculpture.height}mm · lens ${Math.round(sculpture.lensScale * 100)}% · ${total} lenses<br>` +
-        `${historyIndex + 1}/${history.length} in history`;
+        `${historyIndex + 1}/${history.length} in history<br>` +
+        (analysis.ok ? 'structure ✓' : '<span style="color:#d33">structure ⚠ - see layer cards</span>') +
+        (sculpture.repaired ? ` · ${sculpture.repaired} strut${sculpture.repaired > 1 ? 's' : ''} added` : '');
     $('btnBack').disabled = historyIndex <= 0;
     $('btnFwd').disabled = historyIndex >= history.length - 1;
 }
@@ -751,6 +806,12 @@ function readme() {
     return `Cycles 3D fabrication bundle - seed ${sculpture.seed}
 ${sculpture.layers.map((l, i) => `Layer ${i + 1}${i === 0 ? ' (front)' : ''}: ${l.strategy} / ${l.legStrategy} / ${l.palette} - ${l.rings.length} lenses`).join('\n')}
 
+STRUCTURE
+${sculpture.layers.map((l, i) => { const a = analysis.layers[i]; const pieces = a.components.filter(c => c.rings.length).length; return `  Layer ${i + 1}: ${a.ok ? 'OK' : 'CHECK'} - prints as ${pieces} piece${pieces > 1 ? 's' : ''}, ${sculpture.anchors.length - a.looseAnchors.length}/${sculpture.anchors.length} rods tied in, ${(l.struts || []).length} added strut(s)${a.floatingRings.length ? `, ${a.floatingRings.length} floating lens(es)` : ''}${a.danglingLegs.length ? `, ${a.danglingLegs.length} weak leg joint(s)` : ''}`; }).join('\n')}
+  Every piece of every layer hangs on an anchor rod; the rods reach the ground through at least one layer.
+  Added struts are in the SCAD/STL (commented "S#: ...") and in the JSON. The homebase layer JSONs
+  can't hold struts - they are listed under metadata.struts.
+
 STL FILES
   Terminal:  cd into this folder, then run:  bash render.sh
   Output goes to ./stl - per layer: _structure.stl, _washers.stl, _lenses.svg
@@ -781,6 +842,7 @@ async function exportSVGZip() {
 function loadSculptureData(data, label) {
     try {
         const s = P.sculptureFromJSON(data);
+        s.layers.forEach(l => { l.struts = (l.struts || []).filter(st => !st.auto); });
         if (data.layerSpacing) { state.layerSpacing = data.layerSpacing; $('layerSpacing').value = data.layerSpacing; }
         state.layerCount = s.layers.length;
         $('layerCount').value = String(Math.min(3, s.layers.length));
@@ -830,6 +892,10 @@ function bind() {
     $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; floor.visible = state.showFloor; };
     $('turntable').onchange = (e) => { state.turntable = e.target.checked; controls.autoRotate = state.turntable; };
     $('darkBg').onchange = (e) => { state.darkBg = e.target.checked; applyBackground(); };
+    const restructure = () => { applyStructure(); buildScene(); updateInfo(); };
+    $('repair').onchange = (e) => { state.repair = e.target.checked; restructure(); };
+    $('tieAnchors').onchange = (e) => { state.tieAnchors = e.target.checked; restructure(); };
+    $('highlight').onchange = (e) => { state.highlight = e.target.checked; buildScene(); };
     $('btnFront').onclick = () => frameCamera('front');
     $('btnAngle').onclick = () => frameCamera('angle');
 
@@ -859,6 +925,7 @@ function bind() {
         else if (k === 'e') { const v = state.explode > 1.05 ? 1 : 2.5; $('explode').value = v; $('explode').dispatchEvent(new Event('input')); }
         else if (k === 't') { $('turntable').checked = !state.turntable; $('turntable').dispatchEvent(new Event('change')); }
         else if (k === 'v') frameCamera('front');
+        else if (k === 'h') { $('highlight').checked = !state.highlight; $('highlight').dispatchEvent(new Event('change')); }
         else if (k === 's') exportBundle();
         else if (['1', '2', '3'].includes(k)) toggleLock(+k - 1);
     });
