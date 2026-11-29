@@ -22,6 +22,7 @@ export const LAYOUTS = {
     drift:         { name: 'Drift (layers fan apart)' },
     constellation: { name: 'Constellation (groups + empty space)' },
     orbit:         { name: 'Orbit (big lens + satellites)' },
+    simple:        { name: 'Simple (2-3 large lenses per layer, no small ones)' },
     mix:           { name: 'Mix (a different layout per layer)' },
 };
 const KINDS = ['drift', 'constellation', 'orbit'];
@@ -76,6 +77,17 @@ class Builder {
         this.attached.add(ai);
         return k;
     }
+    // a lens of radius R tangent to two circles (anchor discs or lenses), on `side` (+1/-1)
+    tangentToTwo(p, q, R, side) {
+        const d1 = R + p.r, d2 = R + q.r, dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+        if (d === 0 || d > d1 + d2 || d < Math.abs(d1 - d2)) return -1;
+        const a = (d1 * d1 - d2 * d2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, d1 * d1 - a * a));
+        const mx = p.x + (a * dx) / d, my = p.y + (a * dy) / d;
+        const c = { x: mx - side * (h * dy) / d, y: my + side * (h * dx) / d, radius: R };
+        return this.fits(c) ? this.add(c) : -1;
+    }
+    anchorCircle(ai) { const a = this.anchors[ai]; return { x: a.x, y: a.y, r: aR }; }
+    ringCircle(k) { const q = this.rings[k]; return { x: q.x, y: q.y, r: q.radius }; }
     // attach anchor ai somehow (pole first with probability pPole)
     attach(ai, pPole, rMin, rMax) {
         for (let t = 0; t < 40; t++) {
@@ -159,7 +171,53 @@ function orbit(b) {
     return b.attachRest(0.6);
 }
 
-const BUILD = { drift, constellation, orbit };
+// Simple: the early desktop pieces (Mark's photo, 2026-11-29) - 6-9 lenses in all,
+// every one large enough to read as a color field, no small filler. A lens
+// touches two anchors at once where it can; the next touches an anchor and that
+// lens; a third lens or a pole only when needed.
+function simple(b) {
+    const k = b.width / 250;                                          // sizes follow the workspace
+    // large workspaces push the size (up to ~160 mm across on 250 x 250)
+    const R = () => b.between(30, k >= 0.9 ? 80 : 66) * k * b.scale;
+    const minR = 28 * k * b.scale;
+    b.fits = ((fits) => (c) => c.radius >= minR && fits.call(b, c))(b.fits);
+    const order = [0, 1, 2].sort(() => b.r() - 0.5);
+    const [A, B, C] = order;
+    const side = () => (b.r() < 0.5 ? 1 : -1);
+    let first = -1;
+    // a lens touching anchors A and B
+    for (let t = 0; t < 12 && first < 0; t++) {
+        const pa = b.anchorCircle(A), pb = b.anchorCircle(B);
+        const need = Math.hypot(pa.x - pb.x, pa.y - pb.y) / 2 - aR + 1;
+        first = b.tangentToTwo(pa, pb, Math.max(R(), need), side());
+        if (first >= 0) { b.attached.add(A); b.attached.add(B); }
+    }
+    if (first < 0) first = b.attach(A, 0.3, 30 * k, 60 * k);       // or one anchor at a time
+    if (first < 0) return false;
+    // each other anchor: a lens touching it AND an existing lens, else a lens or pole of its own
+    for (const ai of [B, C]) {
+        if (b.attached.has(ai)) continue;
+        let got = -1;
+        for (let t = 0; t < 16 && got < 0; t++) {
+            const kk = Math.floor(b.r() * b.rings.length);
+            got = b.tangentToTwo(b.anchorCircle(ai), b.ringCircle(kk), R(), side());
+        }
+        if (got >= 0) b.attached.add(ai);
+        else if (b.attach(ai, 0.5, 30 * k, 56 * k) < 0) return false;
+    }
+    // sometimes one more lens, tangent to two lenses (never more than 3)
+    if (b.rings.length < 3 && b.r() < 0.6) {
+        for (let t = 0; t < 12; t++) {
+            const i = Math.floor(b.r() * b.rings.length), j = Math.floor(b.r() * b.rings.length);
+            const got = i !== j ? b.tangentToTwo(b.ringCircle(i), b.ringCircle(j), R(), side())
+                                : b.tangentToRing(i, R(), b.r() * Math.PI * 2);
+            if (got >= 0) break;
+        }
+    }
+    return b.rings.length <= 3;
+}
+
+const BUILD = { drift, constellation, orbit, simple };
 
 /** One layer with a layout. Returns a layer snapshot or null. */
 export function buildLayoutLayer(engine, kind, o) {

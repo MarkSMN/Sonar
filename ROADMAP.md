@@ -11,6 +11,8 @@ Ideas Mark wants to implement, in rough order. Every item keeps the physical rul
 - Spread anchors: Spread menu Classic / Wide (120 mm+) / Far (170 mm+). Layers a homebase strategy can't solve with anchors that far apart (Micro Cluster (OG), small Telescope layers) are rebuilt as pole layers.
 - New lens layouts: Layout menu Drift / Constellation / Orbit / Mix (js/cycles-layouts.js). Each layer is a variation (its own anchor, direction or center), so the layers fan apart instead of stacking (layer centers 36 -> 60-75 mm apart).
 - Parts rule + connecting bridges: every part holds 2+ anchors; bridges join clusters (often crossing a third frame) so each layer prints as one piece (rule 17).
+- Shuffle: every new sculpture picks random Style settings (checkbox; workspace and Look untouched).
+- Simple layout: the early desktop pieces - 2-3 large lenses per layer (6-9 in all), no small filler; scales with the workspace (Desktop 18-53 mm radius, 250 x 250 up to 90 mm). Generation never ships a rule-breaking sculpture (32 tries, then the plain version).
 
 ## Next
 

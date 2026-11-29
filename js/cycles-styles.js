@@ -195,7 +195,8 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const build = (k) => {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
         const given = baseOpts.anchors || (spread && spread.min ? spreadAnchors(seed, ws.width, ws.height, spread.min) : null);
-        const lo = layerOpts(style, lc, baseOpts.seed);
+        // retries past the first round vary every choice (e.g. Telescope's strategy)
+        const lo = layerOpts(style, lc, k < n ? baseOpts.seed : seed);
         const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo });
         s.layers.forEach((L, i) => { if (lo[i] && lo[i].colors) L.colorsHint = lo[i].colors; });
         // a layout places its own lenses (and attaches anchors its own way, poles included)
@@ -227,9 +228,18 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     for (let k = 0; k < n; k++) pool.push(build(k));
     pool.sort((a, b) => a.score - b.score || a.k - b.k);
     let best = pool.find(finish) || null;
-    // none of them works: keep trying new candidates (up to 8 more)
-    for (let k = n; !best && k < n + 8; k++) { const c = build(k); if (finish(c)) best = c; else pool.push(c); }
-    if (!best) best = pool[0];
+    // none of them works: keep trying new candidates
+    for (let k = n; !best && k < n + 24; k++) { const c = build(k); if (finish(c)) best = c; else pool.push(c); }
+    if (!best) {
+        // never ship a sculpture that breaks a rule: plain generation for this seed
+        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase' };
+        if (JSON.stringify({ ...style, lensScale: undefined }) !== JSON.stringify({ ...plain, lensScale: undefined })) {
+            const s = generateStyled(engine, baseOpts, plain, candidates);
+            s.styleFallback = { ...style };
+            return s;
+        }
+        best = pool[0];
+    }
 
     const s = best.s;
     applyLegMode(s, style.legs, baseOpts.seed);
