@@ -267,6 +267,9 @@ FOOTER = """
          *   strategies: [index|null per layer] (null = random),
          *   legStrategies: [index|null per layer] (null = random),
          *   anchors: [{x,y,radius}] to reuse instead of generating new ones,
+         *   layerOpts: [{lensScale, lensCount:[min,max], strategyPool:[index], colors:[hex],
+         *                paletteName} | null per layer] - per-layer overrides used by
+         *              the depth and color plans (js/cycles-styles.js),
          *   accept: (layer, anchors, groundY) => {ok, reasons} - the structure rules;
          *           a layer is re-legged, then re-solved, until it passes,
          *   lensTries=12, legTries=6, anchorTries=6,
@@ -289,6 +292,12 @@ FOOTER = """
             const strategies = opts.strategies || [];
             const legStrategies = opts.legStrategies || [];
             const palettes = opts.palettes || [];
+            const layerOpts = opts.layerOpts || [];
+            const baseScale = lensScale;
+            const pickStrategy = (i, r) => {
+                const pool = layerOpts[i] && layerOpts[i].strategyPool;
+                return pool && pool.length ? pool[Math.floor(r() * pool.length)] : Math.floor(r() * STRATEGIES.length);
+            };
             const accept = opts.accept || ((l) => ({ ok: l.rings.length > 0, reasons: l.rings.length ? [] : ['empty'] }));
             const lensTries = opts.lensTries || 12;
             const legTries = opts.legTries || 6;
@@ -300,7 +309,7 @@ FOOTER = """
             const plan = [];
             for (let i = 0; i < layerCount; i++) {
                 plan.push({
-                    strategy: __pick(strategies[i], STRATEGIES.length, choiceRng),
+                    strategy: locked(strategies, i) ? strategies[i] : pickStrategy(i, choiceRng),
                     legStrategy: __pick(legStrategies[i], LEG_STRATEGIES.length, choiceRng),
                     palette: palettes[i] || PALETTE_ORDER[Math.floor(choiceRng() * PALETTE_ORDER.length)],
                 });
@@ -318,6 +327,9 @@ FOOTER = """
                     currentLegStrategy = plan[i].legStrategy;
                     currentPaletteIndex = __paletteIndex(plan[i].palette);
                     LENS_COLORS = COLOR_PALETTES[PALETTE_ORDER[currentPaletteIndex]].colors;
+                    const lo = layerOpts[i] || {};
+                    if (lo.colors && lo.colors.length) LENS_COLORS = lo.colors.slice();
+                    lensScale = lo.lensScale || baseScale;
 
                     let best = null;
                     let attemptsHere = 0;
@@ -325,9 +337,14 @@ FOOTER = """
                     for (let lt = 0; lt < lensTries; lt++) {
                         // an unlocked strategy that keeps failing gets swapped
                         if (lt > 0 && lt % 4 === 0 && !locked(strategies, i)) {
-                            currentStrategy = Math.floor(choiceRng() * STRATEGIES.length);
+                            currentStrategy = pickStrategy(i, choiceRng);
                         }
-                        __solveLayer(i === 0, sculptureAnchors);
+                        // a role may ask for its own lens-count range (the strategy's
+                        // minLenses/maxLenses is what sets the count in the homebase)
+                        const st = STRATEGIES[currentStrategy], keep = [st.minLenses, st.maxLenses];
+                        if (lo.lensCount) { st.minLenses = lo.lensCount[0]; st.maxLenses = lo.lensCount[1]; }
+                        try { __solveLayer(i === 0, sculptureAnchors); }
+                        finally { st.minLenses = keep[0]; st.maxLenses = keep[1]; }
                         if (i === 0 && !sculptureAnchors) {
                             // layer 1 sets the anchors; later lens tries keep them
                             sculptureAnchors = __clone(anchors);
@@ -348,7 +365,9 @@ FOOTER = """
                     }
                     totalAttempts += attemptsHere;
                     const snap = best.snap;
-                    snap.palette = PALETTE_ORDER[currentPaletteIndex];
+                    snap.palette = lo.paletteName || PALETTE_ORDER[currentPaletteIndex];
+                    if (lo.lensScale) snap.lensScale = lo.lensScale;
+                    if (lo.role) snap.role = lo.role;
                     snap.attempts = attemptsHere;
                     if (!best.verdict.ok) {
                         snap.failed = true;
@@ -366,7 +385,7 @@ FOOTER = """
                     width: BOUNDARY_WIDTH,
                     height: BOUNDARY_HEIGHT,
                     groundY: BOUNDARY_HEIGHT / 2,
-                    lensScale,
+                    lensScale: baseScale,
                     anchors: __clone(sculptureAnchors || anchors),
                     layers,
                     attempts: totalAttempts,

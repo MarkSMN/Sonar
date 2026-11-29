@@ -88,13 +88,20 @@ export function rasterCheck(s, li) {
   return { pieces: pieces.size, problems, components: n };
 }
 import { createCyclesEngine } from '../js/cycles-engine.js';
+import * as S from '../js/cycles-styles.js';
 const e = createCyclesEngine();
 const N = +process.argv[2] || 300;
+// --styles: rotate through every depth plan x color plan x overlap target
+const STYLED = process.argv.includes('--styles');
+const combos = [];
+for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(S.COLOR_PLANS)) for (const overlap of Object.keys(S.OVERLAP_TARGETS)) combos.push({ depth, color, overlap });
 let layers = 0, bad = 0, mismatch = 0; const probs = {}; const badSeeds = [];
 const t0 = Date.now();
 for (let k = 1; k <= N; k++) {
   const seed = k * 104729 + 17;
-  const s = e.generateSculpture({ seed, accept: P.checkLayer });
+  const s = STYLED
+    ? S.generateStyled(e, { seed, accept: P.checkLayer }, combos[k % combos.length])
+    : e.generateSculpture({ seed, accept: P.checkLayer });
   const chk = P.checkSculpture(s);
   s.layers.forEach((L, i) => {
     layers++;

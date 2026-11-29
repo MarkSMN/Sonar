@@ -134,6 +134,24 @@
     </div>
 
     <div class="section">
+        <div class="section-title">Style <span class="help">how the 3 layers relate</span></div>
+        <div class="row">
+            <label>Depth</label>
+            <select class="grow" id="styleDepth"></select>
+        </div>
+        <div class="row">
+            <label>Color plan</label>
+            <select class="grow" id="styleColor"></select>
+        </div>
+        <div class="row">
+            <label>Overlap</label>
+            <select class="grow" id="styleOverlap"></select>
+        </div>
+        <div class="help" id="styleHelp"></div>
+        <div class="help" id="frontInfo" style="margin-top:4px"></div>
+    </div>
+
+    <div class="section">
         <div class="section-title">Workspace</div>
         <div class="row">
             <label>Size</label>
@@ -260,6 +278,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCyclesEngine } from './js/cycles-engine.js';
 import * as P from './js/cycles-parts.js';
+import * as S from './js/cycles-styles.js';
 
 const D = P.DIMS;
 const engine = createCyclesEngine();
@@ -287,6 +306,7 @@ const state = {
     tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
     turntable: false, darkBg: false,
     auto: false, autoSecs: 4,
+    style: { depth: 'random', color: 'palette', overlap: 'any' },   // js/cycles-styles.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -754,6 +774,25 @@ function frameCamera(mode = 'angle') {
 }
 
 // ------------------------------------------------------------------ generation
+function styleHash(s) {
+    const st = s.style;
+    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any')
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}` : '');
+}
+function readStyleHash() {
+    const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
+    if (S.DEPTH_PLANS[get('depth')]) state.style.depth = get('depth');
+    if (S.COLOR_PLANS[get('color')]) state.style.color = get('color');
+    if (S.OVERLAP_TARGETS[get('overlap')]) state.style.overlap = get('overlap');
+}
+function styleHelpText() {
+    const d = S.DEPTH_PLANS[state.style.depth], c = S.COLOR_PLANS[state.style.color];
+    const lines = [];
+    if (state.style.depth !== 'random') lines.push(`<b>${d.name}:</b> ${d.help} A lens strategy you pick on a layer below overrides its role.`);
+    if (state.style.color !== 'palette') lines.push(`<b>${c.name}:</b> ${c.help} (Replaces the layer palettes below.)`);
+    if (state.style.overlap !== 'any') lines.push('Picks the closest of 8 candidates to the overlap target (same seed, same pick).');
+    return lines.join('<br>') || 'Random: every layer is generated on its own.';
+}
 function randomSeed() { return 1 + Math.floor(Math.random() * 2_000_000_000); }
 
 function paletteChoices() {
@@ -766,7 +805,7 @@ function generate(seed, { pushHistory = true } = {}) {
     const prev = sculpture;
     const anyLocked = prev && state.locked.slice(0, state.layerCount).some(Boolean) && prev.layers.length === state.layerCount && prev.workspace === state.workspace;
     const t0 = performance.now();
-    const s = engine.generateSculpture({
+    const opts = {
         seed,
         layerCount: state.layerCount,
         workspace: state.workspace,
@@ -776,7 +815,13 @@ function generate(seed, { pushHistory = true } = {}) {
         palettes: paletteChoices(),
         anchors: anyLocked ? prev.anchors : undefined,
         accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
-    });
+    };
+    const st = state.style;
+    const styled = st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any';
+    const s = styled
+        ? S.generateStyled(engine, opts, { ...st, lensScale: state.lensScale })
+        : engine.generateSculpture(opts);
+    if (!s.front) s.front = S.frontStats(s);
     if (anyLocked) {
         state.locked.forEach((lk, i) => { if (lk && i < s.layers.length) s.layers[i] = JSON.parse(JSON.stringify(prev.layers[i])); });
         s.lockedFrom = prev.seed;
@@ -800,7 +845,7 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     if (state.renderedView) showStill();
     else { hideStill(); if (firstTime || reframe) frameCamera('angle'); }
     updateInfo();
-    try { window.history.replaceState(null, '', '#seed=' + s.seed); } catch {}
+    try { window.history.replaceState(null, '', '#' + styleHash(s)); } catch {}
 }
 
 // ------------------------------------------------------------------ UI
@@ -818,7 +863,7 @@ function buildLayerCards() {
         card.id = `layerCard${i}`;
         card.innerHTML = `
             <div class="layer-head">
-                <span class="name">Layer ${i + 1}${i === 0 ? ' · front' : ''}</span>
+                <span class="name">Layer ${i + 1}${i === 0 ? ' · front' : i === MAX_LAYERS - 1 ? ' · back' : ''}</span>
                 <button data-lock="${i}" title="Key ${i + 1}">Lock</button>
             </div>
             <div class="row"><label>Lenses</label><select class="grow" data-strat="${i}"></select></div>
@@ -878,7 +923,7 @@ function updateInfo() {
         btn.textContent = state.locked[i] ? 'Locked' : 'Lock';
         const l = sculpture.layers[i];
         $(`layerInfo${i}`).innerHTML = l
-            ? `${l.strategy} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
+            ? `${l.role ? `<b>${l.role}</b> · ` : ''}${l.strategy} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
             : '';
     }
     $('seedInput').value = sculpture.seed;
@@ -889,6 +934,8 @@ function updateInfo() {
         `${historyIndex + 1}/${history.length} in history<br>` +
         (analysis.ok ? 'structure ✓ every rule' : '<span style="color:#d33">structure ⚠ see layer cards</span>') +
         ` · gap ${state.layerGap.toFixed(2)}mm · rod ${((sculpture.layers.length - 1) * layerPitch() + D.frameHeight).toFixed(1)}mm`;
+    const f = sculpture.front;
+    if (f) $('frontInfo').innerHTML = `Front view: ${Math.round(f.coverage * 100)}% of the area is colored · ${Math.round(f.overlap * 100)}% of that is overlap · ${f.mixes} color mixes`;
     $('btnBack').disabled = historyIndex <= 0;
     $('btnFwd').disabled = historyIndex >= history.length - 1;
 }
@@ -1196,6 +1243,12 @@ function loadSculptureData(data, label) {
 }
 
 // ------------------------------------------------------------------ wiring
+function syncStyleControls() {
+    $('styleDepth').value = state.style.depth;
+    $('styleColor').value = state.style.color;
+    $('styleOverlap').value = state.style.overlap;
+    $('styleHelp').innerHTML = styleHelpText();
+}
 function bind() {
     fillSelect($('workspace'), Object.entries(engine.WORKSPACES).map(([k, w]) => [k, w.name]), false);
     $('workspace').value = state.workspace;
@@ -1216,6 +1269,13 @@ function bind() {
     $('lensScale').onchange = (e) => { state.lensScale = e.target.value / 100; generate(state.seed); };
     $('layerCount').onchange = (e) => { state.layerCount = +e.target.value; state.locked = [false, false, false]; generate(state.seed); frameCamera('angle'); };
     $('samePalette').onchange = (e) => { state.samePalette = e.target.checked; generate(state.seed); };
+    fillSelect($('styleDepth'), Object.entries(S.DEPTH_PLANS).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleColor'), Object.entries(S.COLOR_PLANS).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleOverlap'), Object.entries(S.OVERLAP_TARGETS).map(([k, v]) => [k, v.name]), false);
+    const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
+    $('styleDepth').onchange = onStyle('depth');
+    $('styleColor').onchange = onStyle('color');
+    $('styleOverlap').onchange = onStyle('overlap');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };
@@ -1321,6 +1381,7 @@ applyBackground();
 resize();
 renderFavs();
 const hashSeed = parseInt((location.hash.match(/seed=(\d+)/) || [])[1], 10);
+readStyleHash(); syncStyleControls();
 generate(hashSeed > 0 ? hashSeed : randomSeed());
 animate();
 window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure };

@@ -287,6 +287,7 @@ export function sculptureToJSON(s, settings = {}) {
         workspace: { name: s.workspace, width: s.width, height: s.height, groundY: s.groundY },
         lensScale: s.lensScale,
         layerGap: settings.layerGap ?? DIMS.layerGap,
+        ...(s.style ? { style: s.style, frontView: s.front } : {}),
         dimensions: DIMS,
         anchors: anchorsOf(s),
         layers: s.layers.map((l, i) => ({
@@ -294,6 +295,7 @@ export function sculptureToJSON(s, settings = {}) {
             strategy: l.strategy,
             legStrategy: l.legStrategy,
             palette: l.palette,
+            ...(l.role ? { role: l.role, lensScale: l.lensScale } : {}),
             lensSeed: l.lensSeed,
             legSeed: l.legSeed,
             frames: framesOf(l),
@@ -321,12 +323,14 @@ export function sculptureFromJSON(data) {
         height,
         groundY: ws.groundY || height / 2,
         lensScale: data.lensScale || 1,
+        ...(data.style ? { style: data.style, front: data.frontView } : {}),
         anchors: data.anchors.map(a => ({ x: a.position.x, y: a.position.y, radius: a.radius })),
         layers: data.layers.map((l, i) => ({
             index: i,
             strategy: l.strategy || 'Loaded',
             legStrategy: l.legStrategy || '',
             palette: l.palette || '',
+            ...(l.role ? { role: l.role, lensScale: l.lensScale } : {}),
             lensSeed: l.lensSeed, legSeed: l.legSeed,
             rings: (l.frames || []).map(toRing),
             // homebase single-layer files keep bridges at the top level

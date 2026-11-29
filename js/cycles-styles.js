@@ -1,0 +1,170 @@
+// Cycles 3D - stylistic plans for a set of layers (layer 1 = front, last = back).
+//
+// Depth plans give each layer a role (lens size, how many, which strategies).
+// Color plans give each layer its own lens colors, so the third colors only
+// appear where layers overlap in the front view (the lenses multiply).
+// frontStats() measures that front view, and generateStyled() can pick the
+// candidate closest to an overlap target. Every candidate still goes through the
+// normal structure rules (accept), so every result is printable.
+
+// Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
+// 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
+// 8 Twins, 9 Apollonian, 10 Halo, 11 Vogel Spiral, 12 Force Physics,
+// 13 Triangulated Core, 14 Void Triangle, 15 Wave Flow
+// lensCount = the count the strategy aims for; the homebase strategies often place
+// fewer (every lens must be tangent to an anchor or another lens). Measured medians
+// (25 seeds): Micro Cluster ~13, Halo ~8, Micro Cluster (OG) ~7, Sparse Giant 3-6.
+export const ROLES = {
+    accent:  { name: 'Accents',  strategyPool: [7],                lensScale: 0.75, lensCount: [4, 8] },
+    middle:  { name: 'Middle',   strategyPool: [8, 5, 15, 3, 4, 0], lensScale: 0.9 },
+    field:   { name: 'Field',    strategyPool: [1, 2, 9],          lensScale: 1.0 },
+    lattice: { name: 'Lattice',  strategyPool: [6],                lensScale: 0.75, lensCount: [14, 20] },
+};
+
+// roles listed front -> back
+export const DEPTH_PLANS = {
+    random:   { name: 'Random', help: 'Every layer chosen on its own (as before).', roles: null },
+    field:    { name: 'Field + accents', help: 'Back: a few big lenses set the color field. Middle: medium. Front: small, sparse accents - you see through to the field.', roles: ['accent', 'middle', 'field'] },
+    window:   { name: 'Window', help: 'Front: a dense lattice of small lenses with an opening. Back: big lenses seen through it.', roles: ['lattice', 'middle', 'field'] },
+    telescope:{ name: 'Telescope', help: 'One strategy on every layer, lenses growing toward the back (60% / 80% / 100%) - one gesture repeated in depth.', roles: 'telescope' },
+};
+
+// Acrylic colors (from the C4D renders / physical acrylic)
+const C = {
+    paleYellow: '#FFFFBE', yellow: '#FAFF78', peach: '#FFE68C', orange: '#FFA03C', salmon: '#FF8264',
+    palePink: '#FADCFF', hotPink: '#FF82C8', lavender: '#F0A0FF', violet: '#DC78FF',
+    periwinkle: '#AAC8FF', sky: '#008CFF', royal: '#0032FF', greige: '#BEB4AA',
+};
+
+// colors listed front -> back (1, 2 or 3 layers use the first n... see layerColors)
+export const COLOR_PLANS = {
+    palette:  { name: 'Palettes (as before)', help: 'Each layer gets a palette from the list.', layers: null },
+    plates:   { name: 'Print plates (Y / M / C)', help: 'Yellow front, magenta middle, cyan back - like printing plates. Reds, greens and blues appear only where layers overlap.',
+                layers: [[C.yellow, C.paleYellow, C.peach], [C.hotPink, C.lavender, C.palePink, C.violet], [C.sky, C.periwinkle, C.royal]] },
+    greens:   { name: 'Greens from overlaps', help: 'Yellows in front, blues at the back, pale cream between: green exists only where they overlap.',
+                layers: [[C.yellow, C.paleYellow], [C.paleYellow, C.periwinkle, C.greige], [C.sky, C.royal, C.periwinkle]] },
+    warmcool: { name: 'Warm over cool', help: 'Warm front, light neutrals between, cool back.',
+                layers: [[C.yellow, C.orange, C.salmon, C.peach], [C.paleYellow, C.palePink, C.greige], [C.sky, C.royal, C.violet, C.periwinkle]] },
+    tonalBlue:{ name: 'Tonal blues', help: 'Light front to deep back in one hue - overlaps deepen toward royal blue.',
+                layers: [[C.periwinkle, C.palePink], [C.sky, C.periwinkle], [C.royal, C.sky]] },
+    tonalPink:{ name: 'Tonal pinks', help: 'Pale pink front to violet back.',
+                layers: [[C.palePink, C.paleYellow], [C.hotPink, C.lavender], [C.violet, C.hotPink]] },
+};
+
+export const OVERLAP_TARGETS = {
+    any:    { name: 'Any (fastest)', target: null },
+    light:  { name: 'Light (~15% of the color overlaps)', target: 0.15 },
+    medium: { name: 'Medium (~30%)', target: 0.30 },
+    heavy:  { name: 'Heavy (~50%)', target: 0.50 },
+};
+
+function hash32(a, b) {
+    let h = (a ^ Math.imul(b + 0x9E3779B9, 0x85EBCA6B)) >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x7FEB352D) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 0x846CA68B) >>> 0;
+    return ((h ^ (h >>> 16)) >>> 0) || 1;
+}
+
+/** Per-layer engine overrides for a style. layerCount 1..3; roles/colors taken from the back. */
+export function layerOpts(style, layerCount, seed) {
+    const depth = DEPTH_PLANS[style.depth] || DEPTH_PLANS.random;
+    const color = COLOR_PLANS[style.color] || COLOR_PLANS.palette;
+    const out = [];
+    // with fewer layers keep the back roles (a single layer is the "field")
+    const pickBack = (arr) => arr.slice(arr.length - layerCount);
+    let roles = null;
+    if (depth.roles === 'telescope') {
+        const strat = [0, 3, 4, 5, 8, 13, 14, 15, 10][hash32(seed, 77) % 9];
+        const scales = pickBack([0.6, 0.8, 1.0]);
+        roles = scales.map(sc => ({ name: 'Telescope', strategyPool: [strat], lensScale: sc }));
+    } else if (depth.roles) {
+        roles = pickBack(depth.roles).map(k => ROLES[k]);
+    }
+    const colors = color.layers ? pickBack(color.layers) : null;
+    for (let i = 0; i < layerCount; i++) {
+        const o = {};
+        if (roles) Object.assign(o, { strategyPool: roles[i].strategyPool, lensScale: roles[i].lensScale * (style.lensScale || 1), lensCount: roles[i].lensCount, role: roles[i].name });
+        if (colors) Object.assign(o, { colors: colors[i], paletteName: `${color.name} · layer ${i + 1}` });
+        out.push(Object.keys(o).length ? o : null);
+    }
+    return out;
+}
+
+/**
+ * Front view, straight on (layers aligned in x/y), sampled every `res` mm:
+ * coverage = share of the workspace behind at least one lens opening;
+ * overlap  = share of that colored area where 2+ layers' lenses stack;
+ * mixes    = distinct color combinations seen in the overlaps.
+ */
+export function frontStats(s, res = 1.5) {
+    const lenses = [];
+    s.layers.forEach((L, li) => L.rings.forEach(r => {
+        const a = r.radius - 2.4;
+        if (a > 0) lenses.push({ li, x: r.x, y: r.y, a2: a * a, a, color: r.color });
+    }));
+    let covered = 0, over = 0, cells = 0;
+    const mixes = new Set();
+    const x0 = -s.width / 2, y0 = -s.height / 2;
+    for (let y = y0 + res / 2; y < s.groundY; y += res) {
+        const row = lenses.filter(l => Math.abs(y - l.y) < l.a);
+        for (let x = x0 + res / 2; x < s.width / 2; x += res) {
+            cells++;
+            let n = 0, mask = 0, key = '';
+            for (const l of row) {
+                const dx = x - l.x, dy = y - l.y;
+                if (dx * dx + dy * dy < l.a2) { n++; mask |= 1 << l.li; key += l.color; }
+            }
+            if (!n) continue;
+            covered++;
+            if (mask & (mask - 1)) { over++; mixes.add(key); }
+        }
+    }
+    return {
+        coverage: covered / cells,
+        overlap: covered ? over / covered : 0,
+        mixes: mixes.size,
+        seeThrough: 1 - covered / cells,
+    };
+}
+
+/**
+ * Every depth plan grows toward the back: each layer's biggest lens must be
+ * smaller than the biggest lens of the layer behind it. Returns the number of
+ * pairs that break this (0 = the roles read correctly from the front).
+ */
+export function roleOrderViolations(s) {
+    const big = s.layers.map(l => Math.max(0, ...l.rings.map(r => r.radius)));
+    let v = 0;
+    for (let i = 0; i + 1 < big.length; i++) if (big[i] >= big[i + 1]) v++;
+    return v;
+}
+
+/**
+ * Generate with a style. With an overlap target, `candidates` sculptures are made
+ * from seeds derived from `seed` and the closest one is kept - deterministic, so
+ * the same seed + style always gives the same sculpture.
+ */
+export function generateStyled(engine, baseOpts, style, candidates = 8) {
+    const lc = baseOpts.layerCount || 3;
+    const target = (OVERLAP_TARGETS[style.overlap] || OVERLAP_TARGETS.any).target;
+    const ordered = (DEPTH_PLANS[style.depth] || DEPTH_PLANS.random).roles !== null;
+    const n = target === null ? 1 : candidates;
+    let best = null;
+    // keep going past n (up to 8 more) while the best so far breaks a rule or its roles
+    for (let k = 0; k < n || ((best.failed || best.misordered) && k < n + 8); k++) {
+        const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
+        const s = engine.generateSculpture({ ...baseOpts, seed, layerOpts: layerOpts(style, lc, baseOpts.seed) });
+        const failed = s.layers.some(l => l.failed);
+        const misordered = ordered ? roleOrderViolations(s) : 0;
+        const st = frontStats(s);
+        const score = (failed ? 10 : 0) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
+        if (!best || score < best.score) best = { s, st, score, k, failed, misordered };
+    }
+    const s = best.s;
+    s.seed = baseOpts.seed;            // the seed you typed reproduces this pick
+    s.pickedCandidate = best.k;
+    s.style = { ...style };
+    s.front = best.st;
+    s.roleViolations = best.misordered;
+    return s;
+}
