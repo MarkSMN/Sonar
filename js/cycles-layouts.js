@@ -14,6 +14,7 @@
 //                   outside edge; a different anchor is the center in each layer.
 // Legs come from the homebase leg logic (legUp); every layer goes through
 // P.checkLayer and is retried until it passes.
+import { zoneHits } from './cycles-zones.js';
 import * as P from './cycles-parts.js';
 import { rng, legUp } from './cycles-poles.js';
 
@@ -48,6 +49,7 @@ class Builder {
         for (const q of this.rings) if (Math.hypot(c.x - q.x, c.y - q.y) < c.radius + q.radius - 0.2) return false;
         for (const a of this.anchors) if (Math.hypot(c.x - a.x, c.y - a.y) < c.radius + aR - 0.2) return false;
         for (const v of this.voids) if (Math.hypot(c.x - v.x, c.y - v.y) < c.radius + v.r) return false;
+        if (zoneHits(this.zone, c)) return false;                     // keep-out zone
         return true;
     }
     add(c) { c.color = c.color || this.color(); this.rings.push(c); return this.rings.length - 1; }
@@ -292,7 +294,7 @@ export function applyLayout(engine, s, layout, seed, opts = {}) {
         if (!colors.length) colors = old.colorsHint || (engine.COLOR_PALETTES[old.palette] || {}).colors || ['#FAFF78', '#008CFF', '#FADCFF'];
         for (let t = 0; t < 30; t++) {
             const L = buildLayoutLayer(engine, kind, {
-                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace,
+                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone,
                 seed: (seed * 31 + li * 7919 + t * 104729) >>> 0, sculptureSeed: seed, variant: li + Math.floor(t / 10),
                 colors: old.colorsHint || colors, lensScale: old.lensScale || s.lensScale || 1, index: li,
             });

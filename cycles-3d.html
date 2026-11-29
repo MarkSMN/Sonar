@@ -190,6 +190,11 @@
             <label>Suspended</label>
             <select class="grow" id="styleSuspend"></select>
         </div>
+        <div class="row">
+            <label>Keep-out</label>
+            <select class="grow" id="styleZone" title="An area of the square, the same in all 3 layers, where no lens or anchor may go. Legs and bridges may cross it."></select>
+        </div>
+        <div id="zoneView" title="Front view: the keep-out zone (hatched) and every layer's lenses"></div>
         <div class="help" id="styleHelp"></div>
         <div class="help" id="frontInfo" style="margin-top:4px"></div>
         <div id="footprint" title="Seen from above: feet of all layers (front at the bottom), the footprint they make, and the center of gravity"></div>
@@ -336,6 +341,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCyclesEngine } from './js/cycles-engine.js';
 import * as P from './js/cycles-parts.js';
 import * as S from './js/cycles-styles.js';
+import * as Z from './js/cycles-zones.js';
 import * as Br from './js/cycles-breed.js';
 
 const D = P.DIMS;
@@ -365,7 +371,7 @@ const state = {
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
     shuffleStyle: true,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -819,6 +825,14 @@ function buildScene() {
         }
         lensGroup.visible = state.showLenses;
         g.add(lensGroup);
+        if (sculpture.zone) {
+            const pts = Z.zoneOutline(sculpture.zone, sculpture.width, sculpture.height).map(p => new THREE.Vector3(p.x, p.y, -0.3));
+            const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts),
+                new THREE.LineDashedMaterial({ color: 0x777777, dashSize: 3, gapSize: 3, transparent: true, opacity: 0.55 }));
+            line.computeLineDistances();
+            line.name = 'zoneOutline';
+            g.add(line);
+        }
         sculptureRoot.add(g);
         layerGroups.push(g);
     });
@@ -925,8 +939,8 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none'))
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` : '');
+    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none') || (st.zone && st.zone !== 'none'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` + (st.zone && st.zone !== 'none' ? `&zone=${st.zone}` : '') : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
@@ -938,6 +952,23 @@ function readStyleHash() {
     if (S.SPREAD_MODES[get('spread')]) state.style.spread = get('spread');
     if (S.LAYOUTS[get('layout')]) state.style.layout = get('layout');
     if (S.SUSPEND_MODES[get('suspend')]) state.style.suspend = get('suspend');
+    if (S.ZONE_MODES[get('zone')]) state.style.zone = get('zone');
+}
+// Front view of the keep-out zone (hatched) with every layer's lenses - only
+// while the sculpture has a zone. Not part of any render or PNG.
+function drawZoneView() {
+    const host = $('zoneView'), z = sculpture && sculpture.zone;
+    if (!z) { host.innerHTML = ''; return; }
+    const W = sculpture.width, H = sculpture.height, pad = 3;
+    const poly = Z.zoneOutline(z, W, H).map(p => `${(p.x + W / 2 + pad).toFixed(1)},${(p.y + H / 2 + pad).toFixed(1)}`).join(' ');
+    const rings = sculpture.layers.flatMap((l, i) => l.rings.map(r =>
+        `<circle cx="${(r.x + W / 2 + pad).toFixed(1)}" cy="${(r.y + H / 2 + pad).toFixed(1)}" r="${r.radius.toFixed(1)}" fill="${r.color}" fill-opacity=".35" stroke="currentColor" stroke-opacity=".5" stroke-width=".8"/>`)).join('');
+    const anchors = sculpture.anchors.map(a => `<circle cx="${(a.x + W / 2 + pad).toFixed(1)}" cy="${(a.y + H / 2 + pad).toFixed(1)}" r="4" fill="currentColor"/>`).join('');
+    host.innerHTML = `<svg viewBox="0 0 ${W + 2 * pad} ${H + 2 * pad}" style="width:120px;margin:6px 0 2px;display:block">
+        <defs><pattern id="zh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#d43" stroke-width="1.6" stroke-opacity=".6"/></pattern></defs>
+        <rect x="${pad}" y="${pad}" width="${W}" height="${H}" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+        <polygon points="${poly}" fill="url(#zh)" stroke="#d43" stroke-opacity=".7" stroke-dasharray="4 3"/>${rings}${anchors}</svg>
+        <div class="help">Keep-out: ${Z.zoneLabel(z)} · nothing in it, in all ${sculpture.layers.length} layers</div>`;
 }
 // Top-down footprint: x across the piece, depth front (bottom) to back (top).
 function drawFootprint() {
@@ -972,8 +1003,11 @@ function styleHelpText() {
         constellation: 'a small group at each anchor (some on poles), with the space between the anchors kept empty.',
         orbit: 'one big lens per layer with small satellites tangent to its outside edge; a different anchor is the center in each layer.',
         mix: 'each layer gets Drift, Constellation or Orbit.',
+        simple: '2-3 large lenses per layer and no small ones, like the original desktop pieces.',
+        hub: 'one big lens in one layer touches all 3 anchors; the other layers are Simple.',
     };
     if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]} Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)`);
+    if (state.style.zone && state.style.zone !== 'none') lines.push(`<b>Keep-out zone:</b> one area of the square, the same in all 3 layers, where no lens or anchor may go (not even partly), so the piece leans away from it. Legs and bridges may still cross it to reach the floor. Shown hatched below; never in renders.`);
     if (state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
     if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
     if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
@@ -990,7 +1024,7 @@ function shuffleStyle() {
     state.style = {
         depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS),
         layout: pick(S.LAYOUTS), spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES),
-        suspend: pick(S.SUSPEND_MODES),
+        suspend: pick(S.SUSPEND_MODES), zone: pickZone(),
     };
     for (let i = 0; i < MAX_LAYERS; i++) {
         if (state.locked[i]) continue;
@@ -1018,7 +1052,13 @@ function genOpts(seed) {
 function randomStyle() {
     const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
     return { depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS), layout: pick(S.LAYOUTS),
-             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES) };
+             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES), zone: pickZone() };
+}
+// a keep-out zone about half the time (so open squares still come up)
+function pickZone() {
+    if (Math.random() < 0.5) return 'none';
+    const k = Object.keys(S.ZONE_MODES).filter(z => z !== 'none' && z !== 'random');
+    return k[Math.floor(Math.random() * k.length)];
 }
 // a small rendered still of any sculpture (the studio render, framed like the view)
 function thumbOf(s, w, h) {
@@ -1090,6 +1130,7 @@ function generate(seed, { pushHistory = true } = {}) {
         legStrategies: state.legStrategies,
         palettes: paletteChoices(),
         anchors: anyLocked ? prev.anchors : undefined,
+        zone: anyLocked && prev.zone ? prev.zone : undefined,     // locked layers keep their keep-out zone
         accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
     };
     const st = state.style;
@@ -1112,8 +1153,9 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     sculpture = s;
     analysis = P.checkSculpture(s);
     if (s.style) {
-        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES };
+        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES, zone: S.ZONE_MODES };
         for (const [k, o] of Object.entries(OPTS)) if (o[s.style[k]]) state.style[k] = s.style[k];
+        if (!s.style.zone) state.style.zone = 'none';
         if ($('styleDepth')) syncStyleControls();
     }
     state.seed = s.seed;
@@ -1214,12 +1256,13 @@ function updateInfo() {
         `seed ${sculpture.seed}${sculpture.lockedFrom ? ' (+ locked layers)' : ''}<br>` +
         `${sculpture.width}×${sculpture.height}mm · lens ${Math.round(sculpture.lensScale * 100)}% · ${total} lenses<br>` +
         `${historyIndex + 1}/${history.length} in history<br>` +
-        (analysis.ok ? 'structure ✓ every rule' : '<span style="color:#d33">structure ⚠ see layer cards</span>') +
+        (analysis.ok ? 'structure ✓ every rule' : `<span style="color:#d33">structure ⚠ ${analysis.zone ? analysis.zone + ' in the keep-out zone' : 'see layer cards'}</span>`) +
         ` · gap ${state.layerGap.toFixed(2)}mm · rod ${((sculpture.layers.length - 1) * layerPitch() + D.frameHeight).toFixed(1)}mm`;
     drawFootprint();
-    if (sculpture.styleFallback) $('styleHelp').innerHTML = `<b style="color:#d33">No valid sculpture with this style for seed ${sculpture.seed}</b> after 32 tries - showing the plain version. Press Space for another.`;
+    if (sculpture.styleFallback) $('styleHelp').innerHTML = `<b style="color:#d33">No valid sculpture with this style for seed ${sculpture.seed}</b> after 32 tries - showing the plain version${sculpture.style && sculpture.style.zone && sculpture.style.zone !== 'none' ? ' (keep-out zone kept)' : ''}. Press Space for another.`;
     const f = sculpture.front;
     if (f) $('frontInfo').innerHTML = `Front view: ${Math.round(f.coverage * 100)}% of the area is colored · ${Math.round(f.overlap * 100)}% of that is overlap · ${f.mixes} color mixes`;
+    drawZoneView();
     $('btnBack').disabled = historyIndex <= 0;
     $('btnFwd').disabled = historyIndex >= history.length - 1;
 }
@@ -1656,6 +1699,7 @@ function syncStyleControls() {
     $('styleSpread').value = state.style.spread;
     $('styleLayout').value = state.style.layout;
     $('styleSuspend').value = state.style.suspend;
+    $('styleZone').value = state.style.zone || 'none';
     $('styleAnchors').disabled = state.style.layout !== 'homebase';   // layouts attach anchors their own way
     $('styleHelp').innerHTML = styleHelpText();
 }
@@ -1709,6 +1753,7 @@ function bind() {
     fillSelect($('styleSpread'), Object.entries(S.SPREAD_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleLayout'), Object.entries(S.LAYOUTS).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleSuspend'), Object.entries(S.SUSPEND_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleZone'), Object.entries(S.ZONE_MODES).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
@@ -1718,6 +1763,7 @@ function bind() {
     $('styleSpread').onchange = onStyle('spread');
     $('styleLayout').onchange = onStyle('layout');
     $('styleSuspend').onchange = onStyle('suspend');
+    $('styleZone').onchange = onStyle('zone');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };

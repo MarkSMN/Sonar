@@ -7,7 +7,8 @@
 //     where its clusters gather feel related;
 //   - often (60%) keeps one whole frame of the donor verbatim - the family
 //     resemblance you can see;
-//   - takes the palette of A or B (one palette for the whole sculpture, rule 18).
+//   - takes the palette of A or B (one palette for the whole sculpture, rule 18);
+//   - inherits a parent's keep-out zone exactly when it takes that parent's zone setting.
 // The child goes through the same generation and rules as everything else, and
 // is only returned if it passes every rule and stands.
 import * as P from './cycles-parts.js';
@@ -16,9 +17,9 @@ import * as S from './cycles-styles.js';
 const GENES = {
     depth: () => S.DEPTH_PLANS, color: () => S.COLOR_PLANS, overlap: () => S.OVERLAP_TARGETS,
     layout: () => S.LAYOUTS, spread: () => S.SPREAD_MODES, anchors: () => S.ANCHOR_MODES,
-    legs: () => S.LEG_MODES, suspend: () => S.SUSPEND_MODES,
+    legs: () => S.LEG_MODES, suspend: () => S.SUSPEND_MODES, zone: () => S.ZONE_MODES,
 };
-const DEFAULTS = { depth: 'random', color: 'palette', overlap: 'any', layout: 'homebase', spread: 'classic', anchors: 'classic', legs: 'classic', suspend: 'none' };
+const DEFAULTS = { depth: 'random', color: 'palette', overlap: 'any', layout: 'homebase', spread: 'classic', anchors: 'classic', legs: 'classic', suspend: 'none', zone: 'none' };
 
 function rng(seed) {
     let a = seed >>> 0;
@@ -58,9 +59,12 @@ export function breed(engine, A, B, seed, base = {}) {
         const style = childStyle(A, B, r);
         const donor = r() < 0.5 ? A : B;
         const childSeed = 1 + Math.floor(r() * 2_000_000_000);
+        // a parent's keep-out zone is inherited as it was (the same empty corner)
+        const zoneFrom = [A, B].find(p => p.zone && p.style && p.style.zone === style.zone);
         const s = S.generateStyled(engine, {
             ...base, seed: childSeed, layerCount: donor.layers.length, workspace: donor.workspace,
             anchors: donor.anchors.map(a => ({ ...a })),
+            ...(zoneFrom ? { zone: JSON.parse(JSON.stringify(zoneFrom.zone)) } : {}),
         }, { ...style, lensScale: base.lensScale || 1 });
         if (!P.checkSculpture(s).ok) continue;
 

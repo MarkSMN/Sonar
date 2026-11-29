@@ -8,6 +8,8 @@
 // origin at workspace center, ground plane at y = +height/2.
 // SCAD z = 0 is the print-bed face (the front face of the front layer).
 
+import { zoneViolations } from './cycles-zones.js';
+
 export const DIMS = {
     frameHeight: 3.175,     // frame / leg depth
     frameWall: 2.4,         // ring wall (outer r -> inner hole r - 2.4)
@@ -292,6 +294,10 @@ export function sculptureToJSON(s, settings = {}) {
         ...(s.legs ? { legs: s.legs, prune: s.prune } : {}),
         ...(s.anchorMode ? { anchorMode: s.anchorMode } : {}),
         ...(s.layout ? { layout: s.layout } : {}),
+        ...(s.zone ? { zone: s.zone } : {}),
+        ...(s.palette ? { palette: s.palette } : {}),
+        ...(s.recolor ? { recolor: s.recolor, recolorPlan: s.recolorPlan } : {}),
+        ...(s.parents ? { parents: s.parents, keptFrame: s.keptFrame } : {}),
         balance: (() => { const b = sculptureBalance(s); return { tipMarginMm: +b.margin.toFixed(2), centerOfGravity: b.com, feet: b.feet.length }; })(),
         dimensions: DIMS,
         anchors: anchorsOf(s),
@@ -332,6 +338,10 @@ export function sculptureFromJSON(data) {
         lensScale: data.lensScale || 1,
         ...(data.style ? { style: data.style, front: data.frontView } : {}),
         ...(data.legs ? { legs: data.legs, prune: data.prune } : {}),
+        ...(data.zone ? { zone: data.zone } : {}),
+        ...(data.palette ? { palette: data.palette } : {}),
+        ...(data.recolor ? { recolor: data.recolor, recolorPlan: data.recolorPlan } : {}),
+        ...(data.parents ? { parents: data.parents, keptFrame: data.keptFrame } : {}),
         anchors: data.anchors.map(a => ({ x: a.position.x, y: a.position.y, radius: a.radius })),
         layers: data.layers.map((l, i) => ({
             index: i,
@@ -902,7 +912,8 @@ export function checkSculpture(s) {
     const layers = s.layers.map((l, i) => checkLayer(l, s.anchors, s.groundY,
         pruned ? { ...PART_RULES, support: supportFor(i, n, s.anchors) } : { ...PART_RULES }));
     const balance = sculptureBalance(s);
-    return { layers, balance, ok: layers.every(r => r.ok) && (n < 3 || balance.margin >= 0) };
+    const zone = zoneViolations(s);          // keep-out zone: no lens or anchor in it
+    return { layers, balance, zone, ok: layers.every(r => r.ok) && (n < 3 || balance.margin >= 0) && zone === 0 };
 }
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,8 @@ import { checkLayer, PART_RULES } from './cycles-parts.js';
 import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
 import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
 import { suspendLenses, SUSPEND_MODES } from './cycles-suspend.js';
-export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES };
+import { ZONE_MODES, makeZone, zoneHits, zoneViolations } from './cycles-zones.js';
+export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
@@ -191,16 +192,31 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const n = target === null ? 1 : candidates;
     const spread = SPREAD_MODES[style.spread];
     const ws = engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square;
+    // keep-out zone: one per sculpture (same in every layer and every candidate)
+    const zone = ZONE_MODES[style.zone] && style.zone !== 'none'
+        ? (baseOpts.zone || makeZone(style.zone, baseOpts.seed, ws.width, ws.height)) : null;
+    const inZone = zone ? (c) => zoneHits(zone, c) : null;
+    const accept0 = baseOpts.accept || ((l) => ({ ok: l.rings.length > 0, reasons: l.rings.length ? [] : ['empty'] }));
+    const accept = !zone ? baseOpts.accept : (l, a, g) => {
+        const v = accept0(l, a, g);
+        return l.rings.some(inZone) ? { ok: false, reasons: [...(v.reasons || []), 'lens in the keep-out zone'] } : v;
+    };
+    // anchors from a hub / spread / parent must be clear of the zone too
+    const clearAnchors = (make) => {
+        for (let t = 0; t < 60; t++) { const a = make(t); if (!a || !zone || !a.some(inZone)) return a; }
+        return null;
+    };
 
     // 1. a candidate: lenses, layout / poles, rescue - cheap, scored on the front view
     const build = (k) => {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
-        const given = baseOpts.anchors
-            || (style.layout === 'hub' ? hubAnchors(seed, ws.width, ws.height) : null)       // anchors on one circle
-            || (spread && spread.min ? spreadAnchors(seed, ws.width, ws.height, spread.min) : null);
+        const given = clearAnchors(() => baseOpts.anchors)
+            || (style.layout === 'hub' ? clearAnchors(t => hubAnchors(t ? hash32(seed, 7000 + t) : seed, ws.width, ws.height)) : null)       // anchors on one circle
+            || (spread && spread.min ? clearAnchors(t => spreadAnchors(t ? hash32(seed, 9000 + t) : seed, ws.width, ws.height, spread.min)) : null);
         // retries past the first round vary every choice (e.g. Telescope's strategy)
         const lo = layerOpts(style, lc, k < n ? baseOpts.seed : seed);
-        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo });
+        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo, zone: inZone || undefined, accept });
+        if (zone) s.zone = zone; else delete s.zone;
         s.layers.forEach((L, i) => { if (lo[i] && lo[i].colors) L.colorsHint = lo[i].colors; });
         // a layout places its own lenses (and attaches anchors its own way, poles included)
         if (LAYOUTS[style.layout] && style.layout !== 'homebase') applyLayout(engine, s, style.layout, seed);
@@ -229,7 +245,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
             const chk = checkLayer(L, s.anchors, s.groundY, PART_RULES);
             if (!chk.ok) { L.failed = true; L.reasons = chk.reasons; }
         });
-        c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
+        c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0) || zoneViolations(s) > 0;
         return !c.failed && !c.misordered;
     };
 
@@ -241,7 +257,14 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     for (let k = n; !best && k < n + 24; k++) { const c = build(k); if (finish(c)) best = c; else pool.push(c); }
     if (!best) {
         // never ship a sculpture that breaks a rule: plain generation for this seed
-        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none' };
+        // (a keep-out zone is kept for one more try: plain generation inside the zone)
+        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none' };
+        const plainZone = { ...plain, zone: style.zone || 'none' };
+        const same = (a, b) => JSON.stringify({ ...a, lensScale: undefined }) === JSON.stringify({ ...b, lensScale: undefined });
+        if (zone && !same(style, plainZone)) {
+            const s = generateStyled(engine, baseOpts, plainZone, candidates);
+            if (!s.styleFallback) { s.styleFallback = { ...style }; return s; }
+        }
         if (JSON.stringify({ ...style, lensScale: undefined }) !== JSON.stringify({ ...plain, lensScale: undefined })) {
             const s = generateStyled(engine, baseOpts, plain, candidates);
             s.styleFallback = { ...style };

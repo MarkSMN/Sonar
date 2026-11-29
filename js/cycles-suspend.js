@@ -14,6 +14,7 @@
 // leaves a part without support).
 import * as P from './cycles-parts.js';
 import { connectParts } from './cycles-structure.js';
+import { zoneHits } from './cycles-zones.js';
 
 export const SUSPEND_MODES = {
     none: { name: 'None', count: [0, 0] },
@@ -41,6 +42,7 @@ function clear(c, L, anchors, s) {
     if (c.y - c.radius < -s.height / 2 + 2 || c.y + c.radius > s.groundY - D.minGroundGap - 4) return false;
     for (const q of L.rings) if (Math.hypot(c.x - q.x, c.y - q.y) < c.radius + q.radius + 2) return false;
     for (const a of anchors) if (Math.hypot(c.x - a.x, c.y - a.y) < c.radius + aR + 2) return false;
+    if (zoneHits(s.zone, c)) return false;                            // keep-out zone
     return true;
 }
 

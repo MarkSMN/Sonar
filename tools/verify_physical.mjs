@@ -140,12 +140,24 @@ const STYLED = process.argv.includes('--styles');
 const combos = [];
 for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(S.COLOR_PLANS)) for (const overlap of Object.keys(S.OVERLAP_TARGETS)) for (const legs of Object.keys(S.LEG_MODES)) for (const anchors of Object.keys(S.ANCHOR_MODES)) combos.push({ depth, color, overlap, legs, anchors });
 let layers = 0, bad = 0, mismatch = 0, nearTouch = 0, sculptures3 = 0, tipping = 0, balMismatch = 0, worstDiff = 0; const probs = {}; const badSeeds = [];
+const ZONES = Object.keys(S.ZONE_MODES);
+// keep-out zone, tested independently of zoneHits(): points around every lens and
+// anchor edge (plus the gap) must all lie outside the zone's shape
+const inShape = (z, x, y) => z.kind === 'rect' ? (x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1)
+  : z.kind === 'half' ? (z.nx * x + z.ny * y >= z.c) : ((x - z.cx) ** 2 + (y - z.cy) ** 2 <= z.r * z.r);
+const circleInZone = (z, c) => { for (let i = 0; i < 180; i++) { const a = i / 180 * 2 * Math.PI; for (const f of [0, 0.5, 1]) if (inShape(z, c.x + Math.cos(a) * c.radius * f, c.y + Math.sin(a) * c.radius * f)) return true; } return false; };
+let zoned = 0, zoneBad = 0, zoneLost = 0;
 const t0 = Date.now();
 for (let k = 1; k <= N; k++) {
   const seed = k * 104729 + 17;
   // the viewer's path: generateStyled (default style = plain generation + tip rejection)
-  const s = S.generateStyled(e, { seed, accept: P.checkLayer, ...(STYLED && k % 4 === 0 ? { workspace: 'desktop' } : {}) }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: Object.keys(S.LAYOUTS)[Math.floor(k / 9) % Object.keys(S.LAYOUTS).length], suspend: Object.keys(S.SUSPEND_MODES)[Math.floor(k / 2) % 3] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
+  const s = S.generateStyled(e, { seed, accept: P.checkLayer, ...(STYLED && k % 4 === 0 ? { workspace: 'desktop' } : {}) }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: Object.keys(S.LAYOUTS)[Math.floor(k / 9) % Object.keys(S.LAYOUTS).length], suspend: Object.keys(S.SUSPEND_MODES)[Math.floor(k / 2) % 3], zone: ZONES[Math.floor(k / 5) % ZONES.length] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
   const chk = P.checkSculpture(s);
+  const wantZone = ((s.styleFallback || s.style) || {}).zone;
+  if (wantZone && wantZone !== 'none') {
+    if (!s.zone) zoneLost++;
+    else { zoned++; const n = [...s.anchors, ...s.layers.flatMap(l => l.rings)].filter(c => circleInZone(s.zone, c)).length; if (n) { zoneBad++; if (badSeeds.length < 8) badSeeds.push(`${seed}: ${n} in the keep-out zone`); } }
+  }
   const rs = [];
   s.layers.forEach((L, i) => {
     layers++;
@@ -168,5 +180,6 @@ for (let k = 1; k <= N; k++) {
 console.log(`${N} sculptures / ${layers} layers in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 console.log(`layers failing the pixel test: ${bad}; checker more optimistic than the pixels: ${mismatch} (stricter, near-touching frames: ${nearTouch})`);
 console.log(`balance (${sculptures3} sculptures): tipping by the pixel balance ${tipping}; model more optimistic than pixels: ${balMismatch} (worst ${worstDiff.toFixed(2)} mm)`);
+if (STYLED) console.log(`keep-out zones: ${zoned} sculptures with a zone, ${zoneBad} with a lens or anchor in it, ${zoneLost} lost their zone`);
 console.log('problems:', probs); badSeeds.forEach(x => console.log('  ', x));
 }

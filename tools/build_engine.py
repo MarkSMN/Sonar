@@ -61,6 +61,12 @@ def extract(src: str) -> str:
 
     # Silence the homebase's chatty console logging inside the engine
     body = re.sub(r"(?<![\w.])console\.log\(", "__log(", body)
+
+    # Keep-out zone (js/cycles-zones.js): no lens may be placed in it
+    body, n3 = re.subn(r"(\n([ \t]*)function isValid\(circle, excludeSelf = false\) \{\n)",
+                       r"\1\2    if (__zone && __zone(circle)) return false;   // keep-out zone\n", body)
+    if n3 != 1:
+        sys.exit("isValid() not found - homebase changed?")
     return body
 
 
@@ -85,6 +91,7 @@ export function createCyclesEngine(options = {}) {
     let __seedRng = __mulberry32(1);
     // Seeds stay in the same magnitude range as the homebase (Date.now()-like)
     const __nextSeed = () => 1_000_000_000 + Math.floor(__seedRng() * 900_000_000_000);
+    let __zone = null;     // (circle) => true if it reaches into the keep-out zone
 """
 
 FOOTER = """
@@ -233,6 +240,8 @@ FOOTER = """
     function __solveLayer(first, givenAnchors) {
         if (first && !givenAnchors) {
             generate();
+            // anchors may not sit in the keep-out zone either
+            for (let t = 0; __zone && t < 60 && anchors.some(a => __zone(a)); t++) generate();
         } else {
             if (first) { anchors = __clone(givenAnchors); currentSeed = __nextSeed(); }
             generateWithStrategy();
@@ -273,6 +282,7 @@ FOOTER = """
             currentLegStrategy = Math.max(0, Math.min(LEG_STRATEGIES.length - 1, o.legStrategy | 0));
             MAX_LEG_COUNT = o.maxLegs || 8;
             __seedRng = __mulberry32((o.seed >>> 0) || 1);
+            __zone = null;
             bridges = [];
             __relegLayer();
             return __snapshotLayer(o.index || 0);
@@ -292,6 +302,7 @@ FOOTER = """
          *              the depth and color plans (js/cycles-styles.js),
          *   accept: (layer, anchors, groundY) => {ok, reasons} - the structure rules;
          *           a layer is re-legged, then re-solved, until it passes,
+                 *   zone: (circle) => bool - keep-out zone: no lens or anchor may reach into it,
          *   lensTries=12, legTries=6, anchorTries=6,
          * }
          * Each layer carries `attempts` and, if it never passed, `failed` + `reasons`.
@@ -308,6 +319,7 @@ FOOTER = """
             lensScale = opts.lensScale || 1;
             MAX_LENS_COUNT = opts.maxLenses || 25;
             MAX_LEG_COUNT = opts.maxLegs || 8;
+            __zone = typeof opts.zone === 'function' ? opts.zone : null;
 
             const strategies = opts.strategies || [];
             const legStrategies = opts.legStrategies || [];
