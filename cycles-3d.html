@@ -194,7 +194,8 @@
         <div class="row">
             <label>Lenses</label>
             <select class="grow" id="lensLook">
-                <option value="filter" selected>Color filter (mixes)</option>
+                <option value="filter" selected>Color filter (C4D match)</option>
+                <option value="deep">Color filter, deep (thicker acrylic)</option>
                 <option value="glass">Tinted acrylic</option>
                 <option value="iridescent">Iridescent plexi</option>
                 <option value="flat">Flat color (fast)</option>
@@ -232,7 +233,14 @@
         </div>
         <label class="check"><input type="checkbox" id="showFloor" checked> Floor + shadow</label>
         <label class="check"><input type="checkbox" id="turntable"> Turntable</label>
-        <label class="check"><input type="checkbox" id="darkBg"> Dark background</label>
+        <div class="row">
+            <label>Backdrop</label>
+            <select class="grow" id="backdrop">
+                <option value="studio" selected>Studio white + mirror floor (C4D)</option>
+                <option value="warm">Warm gray + shadow (classic)</option>
+                <option value="dark">Dark</option>
+            </select>
+        </div>
         <div class="btns" style="margin-top:6px">
             <button id="btnFront">Front view</button>
             <button id="btnAngle">3/4 view</button>
@@ -304,7 +312,7 @@ const state = {
     layerGap: D.layerGap,
     showLenses: true, showRods: true, showFloor: true, showWall: false,
     tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
-    turntable: false, darkBg: false,
+    turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
     style: { depth: 'random', color: 'palette', overlap: 'any' },   // js/cycles-styles.js
 };
@@ -363,6 +371,39 @@ floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
 
+// Studio backdrop (live view): pure white, mirror floor, and a multiply tint that
+// runs from the C4D floor grays (darker near the camera, lighter far away) and
+// fades to white in the distance, so the floor has no visible edge.
+const STUDIO_FLOOR = { near: [182, 186, 195], far: [233, 237, 248] };
+const studioFloor = new THREE.Group();
+const liveMirror = new Reflector(new THREE.PlaneGeometry(12000, 12000), {
+    clipBias: 0.003, textureWidth: 1024, textureHeight: 1024, color: 0xffffff,
+});
+liveMirror.rotation.x = -Math.PI / 2;
+const liveTint = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.ShaderMaterial({
+    uniforms: {
+        center: { value: new THREE.Vector2() }, camDist: { value: 600 },
+        cNear: { value: new THREE.Vector3(...STUDIO_FLOOR.near.map(v => v / 255)) },
+        cFar: { value: new THREE.Vector3(...STUDIO_FLOOR.far.map(v => v / 255)) },
+    },
+    vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform vec2 center; uniform float camDist; uniform vec3 cNear, cFar; varying vec3 vW;
+        void main(){
+            float d = length(vW.xz - cameraPosition.xz);
+            vec3 c = mix(cNear, cFar, smoothstep(camDist * 0.35, camDist * 1.6, d));
+            float r = length(vW.xz - center);
+            c = mix(c, vec3(1.0), smoothstep(camDist * 1.4, camDist * 4.0, r));   // fade to white: no floor edge
+            gl_FragColor = vec4(c, 1.0); }`,
+    transparent: true, depthWrite: false, toneMapped: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+    blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+}));
+liveTint.rotation.x = -Math.PI / 2;
+liveTint.renderOrder = 10;
+studioFloor.add(liveMirror, liveTint);
+scene.add(studioFloor);
+
 const wall = new THREE.Mesh(
     new THREE.PlaneGeometry(4000, 2000),
     new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 0.95 })
@@ -393,6 +434,9 @@ const ACRYLIC = {
 };
 const displayColor = (hex) => state.colorSet === 'acrylic' ? (ACRYLIC[(hex || '').toUpperCase()] || hex) : hex;
 
+// 'deep' = a thicker / denser acrylic: the same filter applied 1.7x
+const isFilterLook = () => state.lensLook === 'filter' || state.lensLook === 'deep';
+const lensDensity = () => state.tint * (state.lensLook === 'deep' ? 1.7 : 1);
 function filterColor(hex, strength) {
     // linear-light transmission of a filter: color^strength (thicker / denser gel)
     const c = new THREE.Color(hex);
@@ -420,16 +464,37 @@ const layerGroups = [];   // world placement per layer (for exploding without re
 let rodGroup = null;
 
 function applyBackground() {
-    const c = state.darkBg ? 0x161616 : 0xEFECE6;
-    scene.background = new THREE.Color(c);
+    const b = state.backdrop;
+    state.darkBg = b === 'dark';
+    const studio = b === 'studio';
+    scene.background = new THREE.Color(studio ? 0xffffff : state.darkBg ? 0x161616 : 0xEFECE6);
+    // studio: no tone mapping, so white stays white and lenses keep their exact acrylic color
+    const tm = studio ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    if (renderer.toneMapping !== tm) {
+        renderer.toneMapping = tm;
+        scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+    }
     floor.material.color.set(state.darkBg ? 0x1d1d1d : 0xe4e0d8);
     wall.material.color.set(state.darkBg ? 0x202020 : 0xf2efe9);
     document.body.classList.toggle('dark-bg', state.darkBg);
+    placeFloors();
+}
+function placeFloors() {
+    const studio = state.backdrop === 'studio';
+    const y = sculpture ? -P.floorY(sculpture.groundY) : 0;
+    floor.position.y = y - 0.02;
+    floor.visible = state.showFloor && !studio;
+    studioFloor.visible = state.showFloor && studio;
+    liveMirror.position.y = y - 0.05;
+    liveTint.position.y = y;
+    key.castShadow = !studio;   // the C4D look has a reflection, not a cast shadow
 }
 
 function resize() {
     const w = view.clientWidth, h = view.clientHeight;
     renderer.setSize(w, h, false);
+    const pr = renderer.getPixelRatio();
+    liveMirror.getRenderTarget().setSize(Math.max(2, Math.round(w * pr)), Math.max(2, Math.round(h * pr)));
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
 }
@@ -588,7 +653,7 @@ function buildLayerLenses(layer) {
         const lr = r.radius - D.channelInset - 0.05;
         if (lr <= 0) continue;
         let geo;
-        if (state.lensLook === 'filter') {
+        if (isFilterLook()) {
             // one surface, so light is filtered exactly once per lens
             geo = new THREE.CircleGeometry(lr, SEG);
             geo.translate(r.x, r.y, D.channelDepth + t / 2);
@@ -610,8 +675,8 @@ function lensMaterial(hex) {
     if (matCache.has(k)) return matCache.get(k);
     const c = new THREE.Color(hex);
     let m;
-    if (state.lensLook === 'filter') {
-        m = new THREE.MeshBasicMaterial({ color: filterColor(hex, state.tint), ...MULTIPLY });
+    if (state.lensLook === 'filter' || state.lensLook === 'deep') {
+        m = new THREE.MeshBasicMaterial({ color: filterColor(hex, lensDensity()), ...MULTIPLY });
     } else if (state.lensLook === 'flat') {
         m = new THREE.MeshStandardMaterial({ color: c, transparent: true, opacity: 0.62, roughness: 0.35, depthWrite: false, side: THREE.DoubleSide });
     } else {
@@ -631,8 +696,16 @@ function lensMaterial(hex) {
     matCache.set(k, m);
     return m;
 }
+// Studio backdrop = Mark's photo setup: the only light is the LED-lit white plexi
+// behind the piece (and the white plexi floor). Opaque parts get no front light,
+// so they read as unlit silhouettes; lenses show the transmitted backlight.
+function silhouetteMaterial(c) {
+    return new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(0.15) });
+}
 function frameMaterial(hex) {
-    return new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.6, metalness: 0 });
+    const c = new THREE.Color(hex);
+    if (state.backdrop === 'studio') return silhouetteMaterial(c);
+    return new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, metalness: 0 });
 }
 
 function disposeTree(obj) {
@@ -677,7 +750,7 @@ function buildScene() {
         for (const { color, geo } of buildLayerLenses(layer)) {
             const m = new THREE.Mesh(geo, lensMaterial(color));
             // filters pass colored light instead of casting a black shadow
-            m.castShadow = state.lensLook !== 'flat' && state.lensLook !== 'filter';
+            m.castShadow = state.lensLook !== 'flat' && !isFilterLook();
             lensGroup.add(m);
         }
         lensGroup.visible = state.showLenses;
@@ -686,8 +759,7 @@ function buildScene() {
         layerGroups.push(g);
     });
     buildRods();
-    floor.position.y = -P.floorY(groundY) - 0.02;
-    floor.visible = state.showFloor;
+    placeFloors();
     placeWall();
     buildLightProjections();
 }
@@ -703,7 +775,7 @@ function placeWall() {
 // light direction, multiply-blended so the colored light mixes where it overlaps.
 function buildLightProjections() {
     lightProjections = [];
-    if (state.lensLook !== 'filter' || !state.coloredLight || !state.showLenses) return;
+    if (!isFilterLook() || !state.coloredLight || !state.showLenses) return;
     const planes = [];
     if (state.showWall) planes.push(new THREE.Plane(new THREE.Vector3(0, 0, 1), -(wall.position.z + 0.25)));
     if (state.showFloor) planes.push(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(floor.position.y + 0.25)));
@@ -742,7 +814,9 @@ function buildRods() {
     const zFront = 0, zBack = layerZ(n - 1) - D.frameHeight;
     const len = Math.max(D.frameHeight, zFront - zBack);   // 76.2 mm (3") for 3 layers at the default gap
     const side = D.anchorHole - 0.2;
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.4, metalness: 0.2 });
+    const mat = state.backdrop === 'studio'
+        ? silhouetteMaterial(new THREE.Color(0x2b2b2b))
+        : new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.4, metalness: 0.2 });
     for (const a of sculpture.anchors) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(side, side, len), mat);
         m.position.set(a.x, -a.y, zFront - len / 2);
@@ -1048,16 +1122,18 @@ function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
     return { cam, dist };
 }
 
-function floorGradientMaterial(camZ, dist) {
-    const f = STUDIO.floorFar.map(v => v / 255), n = STUDIO.floorNear.map(v => v / 255);
+// Floor tint for the still, in screen space: the exact curve measured down the
+// C4D renders (R at the horizon 233 -> 183 at the bottom edge; G = R + 4,
+// B = R + 15 -> R + 13), so the floor fades evenly instead of banding.
+function floorGradientMaterial(height) {
     return new THREE.ShaderMaterial({
-        uniforms: {
-            camZ: { value: camZ }, dNear: { value: dist * 0.75 }, dFar: { value: dist * 3.5 },
-            cFar: { value: new THREE.Vector3(...f) }, cNear: { value: new THREE.Vector3(...n) },
-        },
-        vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-        fragmentShader: `uniform float camZ, dNear, dFar; uniform vec3 cFar, cNear; varying vec3 vW;
-            void main(){ float t = smoothstep(dNear, dFar, camZ - vW.z); gl_FragColor = vec4(mix(cNear, cFar, t), 1.0); }`,
+        uniforms: { horizonPx: { value: (1 - STUDIO.horizonFrac) * height } },
+        vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `uniform float horizonPx;
+            void main(){
+                float f = clamp(1.0 - gl_FragCoord.y / horizonPx, 0.0, 1.0);   // 0 horizon -> 1 bottom
+                float r = 233.0 - 54.06 * f + 4.06 * f * f;
+                gl_FragColor = vec4(vec3(r, r + 4.0, r + 15.0 - 2.0 * f) / 255.0, 1.0); }`,
         ...MULTIPLY,
     });
 }
@@ -1084,11 +1160,13 @@ function renderStudioTo(width, height) {
     sc.background = new THREE.Color(0xffffff);
     const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
     const keepLook = state.lensLook, keepSet = state.colorSet, keepTint = state.tint;
-    state.lensLook = 'filter'; state.colorSet = 'acrylic'; state.tint = 1.0;
+    // the still always uses the filter look; 'deep' and the Tint slider carry over
+    if (!isFilterLook()) { state.lensLook = 'filter'; state.tint = 1.0; }
+    state.colorSet = 'acrylic';
     const mats = new Map();
     const lensMat = (hex) => {
         const c = displayColor(hex);
-        if (!mats.has(c)) mats.set(c, new THREE.MeshBasicMaterial({ color: new THREE.Color(c), ...MULTIPLY }));
+        if (!mats.has(c)) mats.set(c, new THREE.MeshBasicMaterial({ color: filterColor(c, lensDensity()), ...MULTIPLY }));
         return mats.get(c);
     };
     try {
@@ -1119,7 +1197,7 @@ function renderStudioTo(width, height) {
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = floorY - 0.05;
     sc.add(mirror);
-    const tintMat = floorGradientMaterial(cam.position.z, dist);
+    const tintMat = floorGradientMaterial(height);
     Object.assign(tintMat, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const tint = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR, FLOOR), tintMat);
     tint.rotation.x = -Math.PI / 2;
@@ -1307,7 +1385,7 @@ function bind() {
     $('showRods').onchange = (e) => { state.showRods = e.target.checked; if (rodGroup) rodGroup.visible = state.showRods; };
     $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; buildScene(); };
     $('turntable').onchange = (e) => { state.turntable = e.target.checked; controls.autoRotate = state.turntable; };
-    $('darkBg').onchange = (e) => { state.darkBg = e.target.checked; applyBackground(); };
+    $('backdrop').onchange = (e) => { state.backdrop = e.target.value; applyBackground(); buildScene(); if (stillOn) showStill(); };
     $('showRings').onchange = (e) => { state.showRings = e.target.checked; buildScene(); };
     $('highlight').onchange = (e) => { state.highlight = e.target.checked; buildScene(); };
     $('btnFront').onclick = () => { hideStill(); frameCamera('front'); };
@@ -1373,6 +1451,11 @@ function stepHistory(d) {
 function animate() {
     requestAnimationFrame(animate);
     controls.update();
+    if (studioFloor.visible) {
+        const u = liveTint.material.uniforms;
+        u.camDist.value = camera.position.distanceTo(controls.target);
+        u.center.value.set(controls.target.x, controls.target.z);
+    }
     if (!stillOn) renderer.render(scene, camera);   // the still covers the view
 }
 
@@ -1384,7 +1467,7 @@ const hashSeed = parseInt((location.hash.match(/seed=(\d+)/) || [])[1], 10);
 readStyleHash(); syncStyleControls();
 generate(hashSeed > 0 ? hashSeed : randomSeed());
 animate();
-window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure };
+window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure, studioPNG, showStill, frameCamera };
 </script>
 </body>
 </html>
