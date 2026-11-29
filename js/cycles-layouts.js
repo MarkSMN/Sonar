@@ -274,9 +274,21 @@ const BUILD = { drift, constellation, orbit, simple, hub };
 export function buildLayoutLayer(engine, kind, o) {
     const b = new Builder({ ...o, scale: o.lensScale || 1 });
     b.baseAngle = rng(o.sculptureSeed ^ 0x1B873593)() * Math.PI * 2;  // shared by the layers of one sculpture
+    // a statement lens goes in first (js/cycles-statement.js), the layout grows around it
+    if (o.statement) {
+        let k = -1;
+        for (let t = 0; t < 60 && k < 0; t++) {
+            const R = b.between(o.statement.R[0], o.statement.R[1]) * (1 - t / 160);
+            k = b.r() < 0.5 ? b.pole(o.statement.anchor, R, b.between(3, 40))
+                : b.tangentToAnchor(o.statement.anchor, R, -Math.PI * 1.2 * b.r() + 0.1 * Math.PI);
+        }
+        if (k < 0) return null;
+        b.rings[k].statement = true;
+    }
     if (!BUILD[kind](b)) return null;
     if (b.attached.size < o.anchors.length) return null;
     const L = legUp(engine, b.rings, b.poles, { ...o, legStrategy: Math.floor(b.r() * engine.LEG_STRATEGIES.length) });
+    b.rings.forEach((q, i) => { if (q.statement) L.rings[i].statement = true; });
     L.strategy = LAYOUTS[kind].name.split(' (')[0];
     return L;
 }

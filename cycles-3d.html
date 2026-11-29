@@ -194,6 +194,10 @@
             <label>Keep-out</label>
             <select class="grow" id="styleZone" title="An area of the square, the same in all 3 layers, where no lens or anchor may go. Legs and bridges may cross it."></select>
         </div>
+        <div class="row">
+            <label>Statement</label>
+            <select class="grow" id="styleStatement" title="One big lens (110-180 mm across) placed first, on a pole or touching an anchor; the clusters grow around it"></select>
+        </div>
         <div id="zoneView" title="Front view: the keep-out zone (hatched) and every layer's lenses"></div>
         <div class="help" id="styleHelp"></div>
         <div class="help" id="frontInfo" style="margin-top:4px"></div>
@@ -371,7 +375,7 @@ const state = {
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
     shuffleStyle: true,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -939,8 +943,8 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none') || (st.zone && st.zone !== 'none'))
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` + (st.zone && st.zone !== 'none' ? `&zone=${st.zone}` : '') : '');
+    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none') || (st.zone && st.zone !== 'none') || (st.statement && st.statement !== 'none'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` + (st.zone && st.zone !== 'none' ? `&zone=${st.zone}` : '') + (st.statement && st.statement !== 'none' ? `&statement=${st.statement}` : '') : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
@@ -953,6 +957,7 @@ function readStyleHash() {
     if (S.LAYOUTS[get('layout')]) state.style.layout = get('layout');
     if (S.SUSPEND_MODES[get('suspend')]) state.style.suspend = get('suspend');
     if (S.ZONE_MODES[get('zone')]) state.style.zone = get('zone');
+    if (S.STATEMENT_MODES[get('statement')]) state.style.statement = get('statement');
 }
 // Front view of the keep-out zone (hatched) with every layer's lenses - only
 // while the sculpture has a zone. Not part of any render or PNG.
@@ -1007,6 +1012,9 @@ function styleHelpText() {
         hub: 'one big lens in one layer touches all 3 anchors; the other layers are Simple.',
     };
     if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]} Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)`);
+    if (state.style.statement && state.style.statement !== 'none') lines.push(['simple', 'hub', 'orbit'].includes(state.style.layout)
+        ? `<b>Statement lens:</b> ${S.LAYOUTS[state.style.layout].name.split(' (')[0]} already has big lenses, so this setting is left out here.`
+        : `<b>Statement lens:</b> ${state.style.statement === 'each' ? 'every layer gets' : 'one layer gets'} a big lens (110-180 mm across), placed first on a pole above an anchor or touching one; the layer's clusters, bridges and legs grow around it. ${state.style.statement === 'each' ? 'Each sits at a different anchor.' : ''}`);
     if (state.style.zone && state.style.zone !== 'none') lines.push(`<b>Keep-out zone:</b> one area of the square, the same in all 3 layers, where no lens or anchor may go (not even partly), so the piece leans away from it. Legs and bridges may still cross it to reach the floor. Shown hatched below; never in renders.`);
     if (state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
     if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
@@ -1024,7 +1032,7 @@ function shuffleStyle() {
     state.style = {
         depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS),
         layout: pick(S.LAYOUTS), spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES),
-        suspend: pick(S.SUSPEND_MODES), zone: pickZone(),
+        suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement(),
     };
     for (let i = 0; i < MAX_LAYERS; i++) {
         if (state.locked[i]) continue;
@@ -1052,8 +1060,10 @@ function genOpts(seed) {
 function randomStyle() {
     const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
     return { depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS), layout: pick(S.LAYOUTS),
-             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES), zone: pickZone() };
+             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement() };
 }
+// a statement lens: one in a piece now and then, one per layer more rarely
+function pickStatement() { const u = Math.random(); return u < 0.3 ? 'one' : u < 0.45 ? 'each' : 'none'; }
 // a keep-out zone about half the time (so open squares still come up)
 function pickZone() {
     if (Math.random() < 0.5) return 'none';
@@ -1153,9 +1163,10 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     sculpture = s;
     analysis = P.checkSculpture(s);
     if (s.style) {
-        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES, zone: S.ZONE_MODES };
+        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES, zone: S.ZONE_MODES, statement: S.STATEMENT_MODES };
         for (const [k, o] of Object.entries(OPTS)) if (o[s.style[k]]) state.style[k] = s.style[k];
         if (!s.style.zone) state.style.zone = 'none';
+        if (!s.style.statement) state.style.statement = 'none';
         if ($('styleDepth')) syncStyleControls();
     }
     state.seed = s.seed;
@@ -1700,6 +1711,7 @@ function syncStyleControls() {
     $('styleLayout').value = state.style.layout;
     $('styleSuspend').value = state.style.suspend;
     $('styleZone').value = state.style.zone || 'none';
+    $('styleStatement').value = state.style.statement || 'none';
     $('styleAnchors').disabled = state.style.layout !== 'homebase';   // layouts attach anchors their own way
     $('styleHelp').innerHTML = styleHelpText();
 }
@@ -1754,6 +1766,7 @@ function bind() {
     fillSelect($('styleLayout'), Object.entries(S.LAYOUTS).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleSuspend'), Object.entries(S.SUSPEND_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleZone'), Object.entries(S.ZONE_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleStatement'), Object.entries(S.STATEMENT_MODES).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
@@ -1764,6 +1777,7 @@ function bind() {
     $('styleLayout').onchange = onStyle('layout');
     $('styleSuspend').onchange = onStyle('suspend');
     $('styleZone').onchange = onStyle('zone');
+    $('styleStatement').onchange = onStyle('statement');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };

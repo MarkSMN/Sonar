@@ -151,7 +151,7 @@ const t0 = Date.now();
 for (let k = 1; k <= N; k++) {
   const seed = k * 104729 + 17;
   // the viewer's path: generateStyled (default style = plain generation + tip rejection)
-  const s = S.generateStyled(e, { seed, accept: P.checkLayer, ...(STYLED && k % 4 === 0 ? { workspace: 'desktop' } : {}) }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: Object.keys(S.LAYOUTS)[Math.floor(k / 9) % Object.keys(S.LAYOUTS).length], suspend: Object.keys(S.SUSPEND_MODES)[Math.floor(k / 2) % 3], zone: ZONES[Math.floor(k / 5) % ZONES.length] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
+  const s = S.generateStyled(e, { seed, accept: P.checkLayer, ...(STYLED && k % 4 === 0 ? { workspace: 'desktop' } : {}) }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: Object.keys(S.LAYOUTS)[Math.floor(k / 9) % Object.keys(S.LAYOUTS).length], suspend: Object.keys(S.SUSPEND_MODES)[Math.floor(k / 2) % 3], zone: ZONES[Math.floor(k / 5) % ZONES.length], statement: ['none', 'one', 'each'][Math.floor(k / 7) % 3] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
   const chk = P.checkSculpture(s);
   const wantZone = ((s.styleFallback || s.style) || {}).zone;
   if (wantZone && wantZone !== 'none') {

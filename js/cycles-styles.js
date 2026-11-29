@@ -14,7 +14,8 @@ import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-pole
 import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
 import { suspendLenses, SUSPEND_MODES } from './cycles-suspend.js';
 import { ZONE_MODES, makeZone, zoneHits, zoneViolations } from './cycles-zones.js';
-export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES };
+import { STATEMENT_MODES, STATEMENT_SKIPS, applyStatement, statementLayers, statementCount } from './cycles-statement.js';
+export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES, STATEMENT_MODES };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
@@ -196,6 +197,8 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const zone = ZONE_MODES[style.zone] && style.zone !== 'none'
         ? (baseOpts.zone || makeZone(style.zone, baseOpts.seed, ws.width, ws.height)) : null;
     const inZone = zone ? (c) => zoneHits(zone, c) : null;
+    // statement lens: one big lens in one layer / every layer (js/cycles-statement.js)
+    const wantStatement = STATEMENT_MODES[style.statement] && style.statement !== 'none' && !STATEMENT_SKIPS.includes(style.layout);
     const accept0 = baseOpts.accept || ((l) => ({ ok: l.rings.length > 0, reasons: l.rings.length ? [] : ['empty'] }));
     const accept = !zone ? baseOpts.accept : (l, a, g) => {
         const v = accept0(l, a, g);
@@ -221,6 +224,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         // a layout places its own lenses (and attaches anchors its own way, poles included)
         if (LAYOUTS[style.layout] && style.layout !== 'homebase') applyLayout(engine, s, style.layout, seed);
         else applyAnchorMode(engine, s, style.anchors, seed);
+        if (wantStatement) applyStatement(engine, s, style.statement, seed, { layout: style.layout, ordered });
         rescueFailedLayers(engine, s, seed);
         s.layers.forEach(L => { delete L.colorsHint; });
         if (!COLOR_PLANS[style.color] || !COLOR_PLANS[style.color].layers) {
@@ -229,7 +233,8 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const misordered = ordered ? roleOrderViolations(s) : 0;
         const st = frontStats(s);
         const pre = s.layers.some(l => l.failed);
-        const score = (pre ? 10 : 0) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
+        const short = wantStatement ? statementLayers(s, style.statement, seed, ordered).length - statementCount(s) : 0;
+        const score = (pre ? 10 : 0) + 5 * Math.max(0, short) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
         return { s, st, score, k, seed, misordered };
     };
     // 2. only for the candidate we'd keep: join one-anchor parts with bridges
@@ -245,7 +250,8 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
             const chk = checkLayer(L, s.anchors, s.groundY, PART_RULES);
             if (!chk.ok) { L.failed = true; L.reasons = chk.reasons; }
         });
-        c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0) || zoneViolations(s) > 0;
+        c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0) || zoneViolations(s) > 0
+            || (wantStatement && statementCount(s) < statementLayers(s, style.statement, c.seed, ordered).length);
         return !c.failed && !c.misordered;
     };
 
@@ -257,11 +263,11 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     for (let k = n; !best && k < n + 24; k++) { const c = build(k); if (finish(c)) best = c; else pool.push(c); }
     if (!best) {
         // never ship a sculpture that breaks a rule: plain generation for this seed
-        // (a keep-out zone is kept for one more try: plain generation inside the zone)
-        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none' };
-        const plainZone = { ...plain, zone: style.zone || 'none' };
+        // (a keep-out zone and statement lens are kept for one more try: plain generation with them)
+        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none' };
+        const plainZone = { ...plain, zone: style.zone || 'none', statement: wantStatement ? style.statement : 'none' };
         const same = (a, b) => JSON.stringify({ ...a, lensScale: undefined }) === JSON.stringify({ ...b, lensScale: undefined });
-        if (zone && !same(style, plainZone)) {
+        if ((zone || wantStatement) && !same(style, plainZone)) {
             const s = generateStyled(engine, baseOpts, plainZone, candidates);
             if (!s.styleFallback) { s.styleFallback = { ...style }; return s; }
         }

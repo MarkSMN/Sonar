@@ -55,8 +55,33 @@ export function buildPoleLayer(engine, o) {
     };
     const color = () => o.colors[Math.floor(r() * o.colors.length)];
 
+    // 0. a statement lens (js/cycles-statement.js): one big lens on a pole or touching its anchor
+    if (o.statement) {
+        const a = o.anchors[o.statement.anchor];
+        let placed = false;
+        for (let t = 0; t < 60 && !placed; t++) {
+            const R = between(o.statement.R[0], o.statement.R[1]) * (1 - t / 160);
+            let c, pole = null;
+            if (r() < 0.5) {
+                const kind = r() < 0.5 ? 'single' : r() < 0.5 ? 'left_only' : 'right_only';
+                c = { x: kind === 'single' ? a.x : kind === 'left_only' ? a.x + (R - D.legOffset) : a.x - (R - D.legOffset), y: a.y - aR - between(3, 40) - R, radius: R };
+                pole = kind;
+            } else {
+                const th = -Math.PI * 1.2 * r() + 0.1 * Math.PI;
+                c = { x: a.x + Math.cos(th) * (R + aR), y: a.y + Math.sin(th) * (R + aR), radius: R };
+            }
+            c.color = color();
+            if (!fits(c)) continue;
+            c.statement = true;
+            rings.push(c);
+            if (pole) poles.push({ ring: rings.length - 1, legType: pole, anchor: o.statement.anchor });
+            placed = true;
+        }
+        if (!placed) return null;
+    }
+
     // 1. every anchor: a pole lens above it, or a lens tangent to it
-    const order = o.anchors.map((_, i) => i).sort(() => r() - 0.5);
+    const order = o.anchors.map((_, i) => i).filter(i => !(o.statement && i === o.statement.anchor)).sort(() => r() - 0.5);
     for (const ai of order) {
         const a = o.anchors[ai];
         let placed = false;
@@ -90,7 +115,8 @@ export function buildPoleLayer(engine, o) {
 
     // 3. legs from the homebase leg logic, then the pole legs on top
     const L = legUp(engine, rings, poles, { ...o, legStrategy: Math.floor(r() * engine.LEG_STRATEGIES.length) });
-    L.strategy = 'Poles';
+    rings.forEach((q, i) => { if (q.statement) L.rings[i].statement = true; });
+    L.strategy = o.statement ? 'Statement' : 'Poles';
     return L;
 }
 

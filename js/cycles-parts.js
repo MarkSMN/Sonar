@@ -277,6 +277,7 @@ const framesOf = (layer) => layer.rings.map(r => ({
     legType: r.legType,
     adjacentRingIndex: r.adjacentRingIndex !== undefined ? r.adjacentRingIndex : -1,
     ...(r.suspended ? { suspended: r.suspended } : {}),
+    ...(r.statement ? { statement: true } : {}),
 }));
 const anchorsOf = (s) => s.anchors.map(a => ({ position: { x: a.x, y: a.y }, radius: a.radius }));
 
@@ -328,6 +329,7 @@ export function sculptureFromJSON(data) {
         legType: f.legType || 'none',
         adjacentRingIndex: f.adjacentRingIndex !== undefined ? f.adjacentRingIndex : -1,
         ...(f.suspended ? { suspended: f.suspended } : {}),
+        ...(f.statement ? { statement: true } : {}),
     });
     return {
         seed: data.seed || (data.metadata && data.metadata.seed) || 0,
