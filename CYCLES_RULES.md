@@ -106,7 +106,25 @@ A bridge joins attachment points `L`, `C` or `R` of two lenses (left side, botto
 - A layer can be up to 3 separate pieces (one per anchor cluster) - each still hangs on its rod.
 - Anchor discs are printed in **every** layer, whether or not a lens in that layer touches them (on average 1.9-3.0 of the 3 anchors are touched per layer).
 
-## 7. Open questions for the 3D build (not decided by the 2D code)
+## 7. Decided rules (from Mark, 2026-11-28)
+
+1. **Each layer stands only on its own legs and bridges.** Every piece of a layer needs at least one straight leg, curved leg or bridge that reaches the ground. The anchor rods tie layers together; they don't hold a layer up.
+2. **Lens frames never touch the ground.** (Measured: 2 of 13,964 generated lenses touched it; 257 came within 5 mm.)
+3. **A curved leg that can't be drawn (lens too close to the ground) falls back to a straight leg** (single, double, left or right) instead of disappearing. Measured: this is why 14-22% of Sparse Giant, Minimalist and Micro Cluster layers end up with no leg on the ground.
+4. **Vogel Spiral / Force Physics** only worked when Mark added a lot of legs and nudged lenses slightly into tangency by hand. Automating that means: shift each lens the small distance to tangency with its nearest lens/anchor, then give every resulting piece legs.
+5. **Allowed structure is only:** straight legs, curved (U) legs, bridges. No horizontal arms, no added struts. Legs start on the frame's outer wall (`legOffset 0.6`) and end on the ground or in a U - never short, never past.
+
+### Untouched anchors - why they happen
+
+Every lens picks **one random anchor** to be tangent to. With few lenses, an anchor can simply never be picked (or every attempt next to it is blocked). Measured unused anchors per layer: Micro Cluster (OG) 1.4, Twins 1.2, Wave Flow 0.9, Triangulated Core 0.7, most others 0.0-0.6. In that layer the disc prints but nothing touches it.
+
+### Spacing rules as they exist in code
+
+- **Lens to lens:** placed exactly tangent (touching). The validity check tolerates up to 1 mm of overlap; there is no gap rule.
+- **Lens to anchor:** tangent (within 2 mm); never overlapping.
+- **Layer to layer:** 38.1 mm (1.5") between layers on the rods. This comes from the original Cycles code (layers at z = 0, 38.1, 76.2 mm, see `js files /CODE_REFERENCE.md`), not from the 2D builder, which only makes one layer at a time.
+
+## 8. Open questions for the 3D build
 
 1. An anchor disc that no lens in that layer touches prints as a loose disc on the rod. Is that acceptable (a spacer), or must every layer touch every anchor?
 2. Vogel Spiral and Force Physics: exclude from 3D, or snap their lenses to the tangent rule?

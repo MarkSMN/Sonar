@@ -688,7 +688,7 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
     const isGrounded = (p) =>
         (p.kind === 'leg' && p.by1 >= groundY - groundTol) ||
         (p.kind === 'arc' && p.cy + p.ro >= groundY - groundTol) ||
-        (p.kind === 'ring' && p.y + p.ro >= groundY - groundTol);
+        (p.kind === 'ring' && opts.framesGround !== false && p.y + p.ro >= groundY - groundTol);
 
     // ---- components
     const byRoot = new Map();
