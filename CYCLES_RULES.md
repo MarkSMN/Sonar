@@ -117,8 +117,10 @@ A bridge joins attachment points `L`, `C` or `R` of two lenses (left side, botto
 6. **Reject any layer with a floating anchor or a floating lens** (re-roll it). Attached means: tangent to a frame, OR a leg/U/bridge runs through it. A lens held only because another lens's leg runs through its frame is valid - and a favorite look. (In print the lens opening cuts that leg, but the frame bridges the two halves.)
 7. **Vogel Spiral / Force Physics: automate the hand fix** - nudge lenses into tangency, then add legs.
 8. **Curved leg that won't fit -> straight leg** (confirmed).
-9. **Layers are held together by 3" (76.2 mm) 3D-printed square stock** through the square anchor holes.
-10. **The lens is 0.2 mm thin** and rests in the back cut-out (the channel) of its frame ring.
+9. **Layers are held together by 3" (76.2 mm) 3D-printed square stock** through the square anchor holes, passing fully through all three anchors (3.175 mm thick each).
+   **Gap between layers = (76.2 - 3 x 3.175) / 2 = 33.34 mm** open space; layer pitch (front face to front face) = **36.51 mm**. This replaces the 38.1 mm from the original code.
+   Because the rod goes all the way through, the front layer's anchor holes are **not** capped (the homebase export's `FRONT_FACE` defaults to false too).
+10. **The lens is 0.2 mm thin** and rests in the back cut-out of its frame: the cut-out is half the frame thickness (1.5875 mm), and the retaining ring (washer) is printed 1.5875 mm thick on top of the lens. Lens + ring stand 0.2 mm proud of the back face - invisible from the front and irrelevant to the build.
 
 Measured pass rate of rule 6 on today's generator (before fixes 7-8): Dense Packing 99%, Apollonian 88%, Ring 86%, Halo/Void 84%, Micro Cluster 65%, Twins/Wave 62%, Sparse Giant 56%, Minimalist/Top-Heavy 47%, OG 40%, Triangulated 36%, Bottom-Heavy 35%, Vogel/Force 0%. Rejections: floating anchor 1225, empty layer 349, piece with no legs 131. At 1-3 ms per attempt, re-rolling is cheap.
 
