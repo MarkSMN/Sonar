@@ -375,33 +375,45 @@ scene.add(floor);
 // runs from the C4D floor grays (darker near the camera, lighter far away) and
 // fades to white in the distance, so the floor has no visible edge.
 const STUDIO_FLOOR = { near: [182, 186, 195], far: [233, 237, 248] };
+// The plexi floor = its own glow + a partial mirror: result = tint * (GLOW + (1 - GLOW) * mirror).
+// Measured in the C4D renders: black frames reflect at ~21 where the floor is ~200,
+// i.e. 11% of the floor value; white reflects as the floor itself.
+const FLOOR_GLOW = 0.11;
+// Two passes over the mirror: 'mul' scales it by tint*(1-GLOW), 'add' adds tint*GLOW.
+const FLOOR_PASSES = {
+    mul: { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, k: 1 - FLOOR_GLOW, order: 10 },
+    add: { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, k: FLOOR_GLOW, order: 11 },
+};
 const studioFloor = new THREE.Group();
 const liveMirror = new Reflector(new THREE.PlaneGeometry(12000, 12000), {
     clipBias: 0.003, textureWidth: 1024, textureHeight: 1024, color: 0xffffff,
 });
 liveMirror.rotation.x = -Math.PI / 2;
-const liveTint = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.ShaderMaterial({
-    uniforms: {
-        center: { value: new THREE.Vector2() }, camDist: { value: 600 },
-        cNear: { value: new THREE.Vector3(...STUDIO_FLOOR.near.map(v => v / 255)) },
-        cFar: { value: new THREE.Vector3(...STUDIO_FLOOR.far.map(v => v / 255)) },
-    },
-    vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform vec2 center; uniform float camDist; uniform vec3 cNear, cFar; varying vec3 vW;
-        void main(){
-            float d = length(vW.xz - cameraPosition.xz);
-            vec3 c = mix(cNear, cFar, smoothstep(camDist * 0.35, camDist * 1.6, d));
-            float r = length(vW.xz - center);
-            c = mix(c, vec3(1.0), smoothstep(camDist * 1.4, camDist * 4.0, r));   // fade to white: no floor edge
-            gl_FragColor = vec4(c, 1.0); }`,
-    transparent: true, depthWrite: false, toneMapped: false,
-    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
-    blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
-    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-}));
-liveTint.rotation.x = -Math.PI / 2;
-liveTint.renderOrder = 10;
-studioFloor.add(liveMirror, liveTint);
+const liveTintUniforms = {
+    center: { value: new THREE.Vector2() }, camDist: { value: 600 },
+    cNear: { value: new THREE.Vector3(...STUDIO_FLOOR.near.map(v => v / 255)) },
+    cFar: { value: new THREE.Vector3(...STUDIO_FLOOR.far.map(v => v / 255)) },
+};
+const liveTints = Object.values(FLOOR_PASSES).map(({ k, order, ...blend }) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.ShaderMaterial({
+        uniforms: { ...liveTintUniforms, k: { value: k } },
+        vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: `uniform vec2 center; uniform float camDist, k; uniform vec3 cNear, cFar; varying vec3 vW;
+            void main(){
+                float d = length(vW.xz - cameraPosition.xz);
+                vec3 c = mix(cNear, cFar, smoothstep(camDist * 0.35, camDist * 1.6, d));
+                float r = length(vW.xz - center);
+                c = mix(c, vec3(1.0), smoothstep(camDist * 1.4, camDist * 4.0, r));   // fade to white: no floor edge
+                gl_FragColor = vec4(c * k, 1.0); }`,
+        transparent: true, depthWrite: false, toneMapped: false, ...blend,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    }));
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = order;
+    return m;
+});
+const liveTint = liveTints[0];
+studioFloor.add(liveMirror, ...liveTints);
 scene.add(studioFloor);
 
 const wall = new THREE.Mesh(
@@ -486,7 +498,7 @@ function placeFloors() {
     floor.visible = state.showFloor && !studio;
     studioFloor.visible = state.showFloor && studio;
     liveMirror.position.y = y - 0.05;
-    liveTint.position.y = y;
+    liveTints.forEach(m => { m.position.y = y; });
     key.castShadow = !studio;   // the C4D look has a reflection, not a cast shadow
 }
 
@@ -1125,17 +1137,21 @@ function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
 // Floor tint for the still, in screen space: the exact curve measured down the
 // C4D renders (R at the horizon 233 -> 183 at the bottom edge; G = R + 4,
 // B = R + 15 -> R + 13), so the floor fades evenly instead of banding.
-function floorGradientMaterial(height) {
-    return new THREE.ShaderMaterial({
-        uniforms: { horizonPx: { value: (1 - STUDIO.horizonFrac) * height } },
+function floorGradientMaterial(height, pass) {
+    const { k, order, ...blend } = FLOOR_PASSES[pass];
+    const m = new THREE.ShaderMaterial({
+        uniforms: { horizonPx: { value: (1 - STUDIO.horizonFrac) * height }, k: { value: k } },
         vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `uniform float horizonPx;
+        fragmentShader: `uniform float horizonPx, k;
             void main(){
                 float f = clamp(1.0 - gl_FragCoord.y / horizonPx, 0.0, 1.0);   // 0 horizon -> 1 bottom
                 float r = 233.0 - 54.06 * f + 4.06 * f * f;
-                gl_FragColor = vec4(vec3(r, r + 4.0, r + 15.0 - 2.0 * f) / 255.0, 1.0); }`,
-        ...MULTIPLY,
+                gl_FragColor = vec4(k * vec3(r, r + 4.0, r + 15.0 - 2.0 * f) / 255.0, 1.0); }`,
+        transparent: true, depthWrite: false, toneMapped: false, ...blend,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     });
+    m.userData.order = order;
+    return m;
 }
 
 // One persistent studio renderer. Its canvas sits over the live view as the
@@ -1197,13 +1213,14 @@ function renderStudioTo(width, height) {
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = floorY - 0.05;
     sc.add(mirror);
-    const tintMat = floorGradientMaterial(height);
-    Object.assign(tintMat, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    const tint = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR, FLOOR), tintMat);
-    tint.rotation.x = -Math.PI / 2;
-    tint.position.y = floorY;
-    tint.renderOrder = 10;
-    sc.add(tint);
+    for (const pass of ['mul', 'add']) {
+        const mat = floorGradientMaterial(height, pass);
+        const tint = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR, FLOOR), mat);
+        tint.rotation.x = -Math.PI / 2;
+        tint.position.y = floorY;
+        tint.renderOrder = mat.userData.order;
+        sc.add(tint);
+    }
 
     r2.render(sc, cam);
     disposeTree(sc);
@@ -1452,7 +1469,7 @@ function animate() {
     requestAnimationFrame(animate);
     controls.update();
     if (studioFloor.visible) {
-        const u = liveTint.material.uniforms;
+        const u = liveTintUniforms;
         u.camDist.value = camera.position.distanceTo(controls.target);
         u.center.value.set(controls.target.x, controls.target.z);
     }
