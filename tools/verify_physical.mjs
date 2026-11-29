@@ -143,7 +143,7 @@ const t0 = Date.now();
 for (let k = 1; k <= N; k++) {
   const seed = k * 104729 + 17;
   // the viewer's path: generateStyled (default style = plain generation + tip rejection)
-  const s = S.generateStyled(e, { seed, accept: P.checkLayer }, STYLED ? combos[k % combos.length] : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
+  const s = S.generateStyled(e, { seed, accept: P.checkLayer }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
   const chk = P.checkSculpture(s);
   const rs = [];
   s.layers.forEach((L, i) => {

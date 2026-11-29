@@ -113,10 +113,30 @@ export function applyAnchorMode(engine, s, mode, seed, opts = {}) {
     if (!ANCHOR_MODES[mode] || mode === 'classic') return s;
     const n = s.layers.length;
     const which = mode === 'poles' ? s.layers.map((_, i) => i) : [Math.floor(rng(seed ^ 0xA5A5)() * n)];
+    poleLayers(engine, s, which, seed, opts);
+    s.anchorMode = mode;
+    return s;
+}
+
+/**
+ * Rebuild layers a homebase strategy could not solve (e.g. Micro Cluster (OG)
+ * with anchors far apart: it can only chain from close anchors) as pole layers,
+ * which work with anchors anywhere.
+ */
+export function rescueFailedLayers(engine, s, seed) {
+    const failed = s.layers.map((l, i) => (l.failed ? i : -1)).filter(i => i >= 0);
+    if (!failed.length) return s;
+    poleLayers(engine, s, failed, seed ^ 0x3C6EF372);
+    for (const i of failed) if (!s.layers[i].poleFailed) { s.layers[i].rescued = true; delete s.layers[i].failed; delete s.layers[i].reasons; }
+    return s;
+}
+
+function poleLayers(engine, s, which, seed, opts = {}) {
     for (const li of which) {
         if ((opts.frozen || []).includes(li)) continue;
         const old = s.layers[li];
-        const colors = [...new Set(old.rings.map(r => r.color))];
+        let colors = [...new Set(old.rings.map(r => r.color))];
+        if (!colors.length) colors = old.colorsHint || (engine.COLOR_PALETTES[old.palette] || {}).colors || [];
         let best = null;
         for (let t = 0; t < 24; t++) {
             const L = buildPoleLayer(engine, {
@@ -134,6 +154,4 @@ export function applyAnchorMode(engine, s, mode, seed, opts = {}) {
             s.layers[li] = best;
         } else s.layers[li].poleFailed = true;   // keep the classic layer
     }
-    s.anchorMode = mode;
-    return s;
 }

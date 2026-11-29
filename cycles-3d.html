@@ -148,6 +148,10 @@
             <select class="grow" id="styleOverlap"></select>
         </div>
         <div class="row">
+            <label>Spread</label>
+            <select class="grow" id="styleSpread"></select>
+        </div>
+        <div class="row">
             <label>Anchors</label>
             <select class="grow" id="styleAnchors"></select>
         </div>
@@ -324,7 +328,7 @@ const state = {
     tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -872,8 +876,8 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic'))
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}` : '');
+    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}` : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
@@ -882,6 +886,7 @@ function readStyleHash() {
     if (S.OVERLAP_TARGETS[get('overlap')]) state.style.overlap = get('overlap');
     if (S.LEG_MODES[get('legs')]) state.style.legs = get('legs');
     if (S.ANCHOR_MODES[get('anchors')]) state.style.anchors = get('anchors');
+    if (S.SPREAD_MODES[get('spread')]) state.style.spread = get('spread');
 }
 // Top-down footprint: x across the piece, depth front (bottom) to back (top).
 function drawFootprint() {
@@ -911,6 +916,7 @@ function styleHelpText() {
     if (state.style.depth !== 'random') lines.push(`<b>${d.name}:</b> ${d.help} A lens strategy you pick on a layer below overrides its role.`);
     if (state.style.color !== 'palette') lines.push(`<b>${c.name}:</b> ${c.help} (Replaces the layer palettes below.)`);
     if (state.style.overlap !== 'any') lines.push('Picks the closest of 8 candidates to the overlap target (same seed, same pick).');
+    if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
     if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
     if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
     return lines.join('<br>') || 'Random: every layer is generated on its own.';
@@ -1046,7 +1052,7 @@ function updateInfo() {
         btn.textContent = state.locked[i] ? 'Locked' : 'Lock';
         const l = sculpture.layers[i];
         $(`layerInfo${i}`).innerHTML = l
-            ? `${l.role ? `<b>${l.role}</b> · ` : ''}${l.strategy}${l.poles ? ` (${l.poles} on poles)` : ''} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
+            ? `${l.role ? `<b>${l.role}</b> · ` : ''}${l.strategy}${l.poles ? ` (${l.poles} on poles${l.rescued ? '; rebuilt - the homebase strategy could not reach anchors this far apart' : ''})` : ''} · ${l.legStrategy}<br>${l.rings.length} lenses · ${l.bridges.length} bridges ${swatches(l)}${l.rerolls ? ` · rerolled ${l.rerolls}×` : ''}<br>${structureLine(i)}`
             : '';
     }
     $('seedInput').value = sculpture.seed;
@@ -1382,6 +1388,7 @@ function syncStyleControls() {
     $('styleOverlap').value = state.style.overlap;
     $('styleLegs').value = state.style.legs;
     $('styleAnchors').value = state.style.anchors;
+    $('styleSpread').value = state.style.spread;
     $('styleHelp').innerHTML = styleHelpText();
 }
 function bind() {
@@ -1409,12 +1416,14 @@ function bind() {
     fillSelect($('styleOverlap'), Object.entries(S.OVERLAP_TARGETS).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleLegs'), Object.entries(S.LEG_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleAnchors'), Object.entries(S.ANCHOR_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleSpread'), Object.entries(S.SPREAD_MODES).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
     $('styleOverlap').onchange = onStyle('overlap');
     $('styleLegs').onchange = onStyle('legs');
     $('styleAnchors').onchange = onStyle('anchors');
+    $('styleSpread').onchange = onStyle('spread');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };

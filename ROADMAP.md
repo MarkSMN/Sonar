@@ -8,6 +8,7 @@ Ideas Mark wants to implement, in rough order. Every item keeps the physical rul
 - Studio look modeled on the backlit photo setup; plexi floor reflection.
 - Phase 1, legs: balance model, Classic / Lean / Minimal pruning, footprint map (rule 15).
 - Anchors on poles: hanging lenses whose own leg drops through an anchor; Anchors menu Classic / Mixed / Poles (rule 16). Still to do: placing an anchor onto an existing leg of a classic layer.
+- Spread anchors: Spread menu Classic / Wide (120 mm+) / Far (170 mm+). Layers a homebase strategy can't solve with anchors that far apart (Micro Cluster (OG), small Telescope layers) are rebuilt as pole layers.
 
 ## Next
 
@@ -22,10 +23,6 @@ Seen in Mark's 2D edits (2026-11-29): an anchor attached only because a leg runs
   (as now) or by a pole. Three layers could hang three different lenses on the same anchor at
   different heights: one vertical line through the depth.
 - This also fixes the "super cluster": a layer no longer has to ring every anchor with lenses.
-
-### Spread anchors (next: pairs with poles)
-Today the farthest-apart anchors are typically 83 mm apart in a 250 mm space, so even pole layers gather over one region. Add wider anchor
-triangles (150-200 mm), so groups get room and negative space.
 
 ### New 3D-native lens strategies
 Most homebase strategies fall far short of their target lens count (for example, Halo aims for

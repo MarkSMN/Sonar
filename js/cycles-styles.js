@@ -9,7 +9,7 @@
 
 import { sculptureBalance } from './cycles-parts.js';
 import { pruneLegs, LEG_MODES } from './cycles-structure.js';
-import { applyAnchorMode, ANCHOR_MODES } from './cycles-poles.js';
+import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
 export { LEG_MODES, ANCHOR_MODES };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
@@ -55,6 +55,30 @@ export const COLOR_PLANS = {
     tonalPink:{ name: 'Tonal pinks', help: 'Pale pink front to violet back.',
                 layers: [[C.palePink, C.paleYellow], [C.hotPink, C.lavender], [C.violet, C.hotPink]] },
 };
+
+// Anchor spread: the homebase's constellations put the farthest-apart anchors a
+// median 83 mm apart in a 250 mm space; wider triangles give each anchor's group
+// (or pole) its own room.
+export const SPREAD_MODES = {
+    classic: { name: 'Classic (homebase constellations)', min: null },
+    wide:    { name: 'Wide (anchors 120 mm+ apart)', min: 120 },
+    far:     { name: 'Far (170 mm+ apart)', min: 170 },
+};
+
+/** Three anchors at least `min` mm apart, clear of the edges and above the floor. */
+export function spreadAnchors(seed, width, height, min) {
+    let a = (seed ^ 0x7F4A7C15) >>> 0;
+    const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const X = width / 2 - 30, yTop = -height / 2 + 40, yBot = height / 2 - 45;
+    for (let want = min; want > 40; want -= 10) {           // tall/narrow workspaces may not fit `min`
+        for (let t = 0; t < 400; t++) {
+            const pts = [0, 1, 2].map(() => ({ x: (r() * 2 - 1) * X, y: yTop + r() * (yBot - yTop), radius: 3.18 }));
+            const ok = pts.every((p, i) => pts.every((q, j) => i >= j || Math.hypot(p.x - q.x, p.y - q.y) >= want));
+            if (ok) return pts;
+        }
+    }
+    return null;
+}
 
 export const OVERLAP_TARGETS = {
     any:    { name: 'Any (fastest)', target: null },
@@ -166,8 +190,15 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     // keep going past n (up to 8 more) while the best so far breaks a rule or its roles
     for (let k = 0; k < n || ((best.failed || best.misordered) && k < n + 8); k++) {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
-        const s = engine.generateSculpture({ ...baseOpts, seed, layerOpts: layerOpts(style, lc, baseOpts.seed) });
+        const spread = SPREAD_MODES[style.spread];
+        const ws = engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square;
+        const given = baseOpts.anchors || (spread && spread.min ? spreadAnchors(seed, ws.width, ws.height, spread.min) : null);
+        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: layerOpts(style, lc, baseOpts.seed) });
+        const lo = layerOpts(style, lc, baseOpts.seed);
+        s.layers.forEach((L, i) => { if (lo[i] && lo[i].colors) L.colorsHint = lo[i].colors; });
         applyAnchorMode(engine, s, style.anchors, seed);
+        rescueFailedLayers(engine, s, seed);
+        s.layers.forEach(L => { delete L.colorsHint; });
         // a layer that never passed the rules, or a sculpture that would tip over
         const failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
         const misordered = ordered ? roleOrderViolations(s) : 0;
