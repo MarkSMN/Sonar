@@ -431,12 +431,12 @@ function annulusGeo(rOut, rIn, depth) {
     }
     return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: SEG });
 }
-function halfAnnulusGeo(rc, w, depth) {
+function halfAnnulusGeo(rc, w, depth, t0 = 0, t1 = Math.PI) {
     const ro = rc + w / 2, ri = Math.max(0.01, rc - w / 2);
     const s = new THREE.Shape();
-    s.absarc(0, 0, ro, 0, Math.PI, false);
-    s.lineTo(-ri, 0);
-    s.absarc(0, 0, ri, Math.PI, 0, true);
+    s.absarc(0, 0, ro, t0, t1, false);
+    s.lineTo(Math.cos(t1) * ri, Math.sin(t1) * ri);
+    s.absarc(0, 0, ri, t1, t0, true);
     s.closePath();
     return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 48 });
 }
@@ -483,9 +483,12 @@ function buildLayerStructure(layer, groundY, check, highlight) {
         }
     }
     for (const a of g.arcs) {
-        const geo = halfAnnulusGeo(a.r, D.legWidth, D.frameHeight);
-        geo.translate(a.cx, a.cy, 0);
-        bins.normal.push(geo);
+        // cut where the U crosses a lens opening, as it prints
+        for (const [t0, t1] of P.clipArcToHoles(a, g.frames)) {
+            const geo = halfAnnulusGeo(a.r, D.legWidth, D.frameHeight, t0, t1);
+            geo.translate(a.cx, a.cy, 0);
+            bins.normal.push(geo);
+        }
     }
     sculpture.anchors.forEach((a, k) => {
         const geo = anchorGeo();
@@ -493,7 +496,7 @@ function buildLayerStructure(layer, groundY, check, highlight) {
         bins[loose.has(k) ? 'problem' : 'normal'].push(geo);
     });
     if (highlight && check) {
-        for (const d of check.danglingLegs) {
+        for (const d of [...check.danglingLegs, ...(check.crowdedLegs || [])]) {
             const s = new THREE.SphereGeometry(2.2, 16, 12);
             s.translate(d.x, d.y, D.frameHeight / 2);
             bins.problem.push(s);
@@ -938,7 +941,7 @@ function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
     const camH = a * dist;                                   // above the floor
     const cx = isFinite(minX) ? (minX + maxX) / 2 : 0;
     const midZ = layerZ(s.layers.length - 1) / 2;
-    const cam = new THREE.PerspectiveCamera(STUDIO.fov, aspect, 1, 20000);
+    const cam = new THREE.PerspectiveCamera(STUDIO.fov, aspect, 10, 2_000_000);
     cam.position.set(cx, -s.groundY + camH, midZ + dist);
     cam.lookAt(cx, -s.groundY + camH + Math.tan(pitch) * dist, midZ);
     return { cam, dist };
@@ -1008,13 +1011,16 @@ function renderStudioTo(width, height) {
     }
     const { cam, dist } = studioCamera(sculpture, width / height);
     const floorY = -sculpture.groundY;
-    const mirror = new Reflector(new THREE.PlaneGeometry(40000, 40000), {
+    const FLOOR = 1_000_000;   // reaches the horizon; well inside the camera's far plane
+    const mirror = new Reflector(new THREE.PlaneGeometry(FLOOR, FLOOR), {
         clipBias: 0.003, textureWidth: width, textureHeight: height, color: 0xffffff,
     });
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = floorY - 0.05;
     sc.add(mirror);
-    const tint = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), floorGradientMaterial(cam.position.z, dist));
+    const tintMat = floorGradientMaterial(cam.position.z, dist);
+    Object.assign(tintMat, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const tint = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR, FLOOR), tintMat);
     tint.rotation.x = -Math.PI / 2;
     tint.position.y = floorY;
     tint.renderOrder = 10;

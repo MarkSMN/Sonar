@@ -200,6 +200,33 @@ function bridgePoint(lens, pos) {
  * Split a vertical leg into the visible pieces left after OpenSCAD's
  * difference() with every lens hole (r - 2.4). Used by the viewer only.
  */
+/**
+ * Split a U-arc into the angle ranges that survive OpenSCAD's difference() with
+ * every lens opening (r - 2.4) of its layer. The U spans angles 0..PI (its
+ * bottom is at PI/2). Returns [[t0, t1], ...]. Used by the viewer, the studio
+ * render and the structure check, so a U crossing a lens shows as cut, the way
+ * it prints.
+ */
+export function clipArcToHoles(arc, frames, steps = 360) {
+    const inHole = (t) => {
+        const x = arc.cx + Math.cos(t) * arc.r, y = arc.cy + Math.sin(t) * arc.r;
+        return frames.some(f => Math.hypot(x - f.x, y - f.y) < f.r - DIMS.frameWall);
+    };
+    const out = [];
+    let start = null;
+    for (let k = 0; k <= steps; k++) {
+        const t = (k / steps) * Math.PI;
+        const keep = !inHole(t);
+        if (keep && start === null) start = t;
+        if ((!keep || k === steps) && start !== null) {
+            const end = keep ? t : ((k - 0.5) / steps) * Math.PI;
+            if (end - start > 1e-3) out.push([start, end]);
+            start = null;
+        }
+    }
+    return out;
+}
+
 export function clipLegToHoles(legBox, frames) {
     // Works along the long axis (all Cycles legs are vertical; horiz kept for completeness).
     const horiz = !!legBox.horiz;
@@ -615,7 +642,11 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
             pieces.push(legPiece(!!leg.horiz, leg.horiz ? leg.y0 + leg.h / 2 : leg.x0 + leg.w / 2, s, e, leg.src));
         }
     });
-    g.arcs.forEach((a) => pieces.push({ kind: 'arc', cx: a.cx, cy: a.cy, ro: a.r + D.legWidth / 2, ri: Math.max(0, a.r - D.legWidth / 2), src: a.src }));
+    g.arcs.forEach((a) => {
+        for (const [t0, t1] of clipArcToHoles(a, g.frames)) {
+            pieces.push({ kind: 'arc', cx: a.cx, cy: a.cy, ro: a.r + D.legWidth / 2, ri: Math.max(0, a.r - D.legWidth / 2), t0, t1, src: a.src });
+        }
+    });
 
     // leg piece: a bar along `line` (x for vertical, y for horizontal) from s to e
     function legPiece(horiz, line, s, e, src) {
@@ -645,7 +676,7 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         return dmin <= ro + tol && dmax >= ri - tol;
     };
     const arcPoints = (p, n = 24) => Array.from({ length: n + 1 }, (_, k) => {
-        const t = (k / n) * Math.PI; const rr = (p.ro + p.ri) / 2;
+        const t = p.t0 + (k / n) * (p.t1 - p.t0); const rr = (p.ro + p.ri) / 2;
         return { x: p.cx + Math.cos(t) * rr, y: p.cy + Math.sin(t) * rr };
     });
     const halfW = D.legWidth / 2;
@@ -695,7 +726,7 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
     const groundTol = 0.6;
     const isGrounded = (p) =>
         (p.kind === 'leg' && p.by1 >= groundY - groundTol) ||
-        (p.kind === 'arc' && p.cy + p.ro >= groundY - groundTol) ||
+        (p.kind === 'arc' && p.t0 <= Math.PI / 2 && p.t1 >= Math.PI / 2 && p.cy + p.ro >= groundY - groundTol) ||
         (p.kind === 'ring' && opts.framesGround !== false && p.y + p.ro >= groundY - groundTol);
 
     // ---- components
@@ -759,6 +790,8 @@ export function checkLayer(layer, anchors, groundY) {
     if (floatingRings.length) reasons.push(`${plural(floatingRings.length, 'floating lens')}`.replace('lenss', 'lenses'));
     if (unheldRings.length) reasons.push(`${plural(pieces.filter(c => !c.grounded).length, 'piece')} without legs`);
     if (a.danglingLegs.length) reasons.push(`${plural(a.danglingLegs.length, 'leg end')} in the air`);
+    const crowded = crowdedLegs(layer, groundY);
+    if (crowded.length) reasons.push(`${plural(crowded.length, 'leg pair')} fused into a thick bar`);
 
     return {
         ok: reasons.length === 0,
@@ -768,8 +801,29 @@ export function checkLayer(layer, anchors, groundY) {
         looseAnchors: a.looseAnchors,
         danglingLegs: a.danglingLegs,
         lowRings,
+        crowdedLegs: crowded,
         pieces: pieces.length,
     };
+}
+
+/**
+ * Legs in the same layer that run side by side closer than a clean gap fuse
+ * into one lumpy, thick bar. Identical legs (same line) are fine; so is the
+ * homebase's 3 mm curved_adjacent pair. Returns [{x, y, a, b}].
+ */
+export function crowdedLegs(layer, groundY, minCenter = 2.4) {
+    const legs = layerGeometry(layer, groundY).legs
+        .filter(l => !l.horiz)
+        .map(l => ({ x: l.x0 + l.w / 2, y0: l.y0, y1: l.y0 + l.h, src: l.src }));
+    const out = [];
+    for (let i = 0; i < legs.length; i++) for (let j = i + 1; j < legs.length; j++) {
+        const A = legs[i], B = legs[j];
+        const dx = Math.abs(A.x - B.x);
+        if (dx < 0.05 || dx >= minCenter) continue;
+        const overlap = Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0);
+        if (overlap > 2) out.push({ x: (A.x + B.x) / 2, y: Math.max(A.y0, B.y0) + overlap / 2, a: A.src, b: B.src });
+    }
+    return out;
 }
 
 export function checkSculpture(s) {

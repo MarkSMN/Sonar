@@ -124,6 +124,13 @@ A bridge joins attachment points `L`, `C` or `R` of two lenses (left side, botto
 
 Measured pass rate of rule 6 on today's generator (before fixes 7-8): Dense Packing 99%, Apollonian 88%, Ring 86%, Halo/Void 84%, Micro Cluster 65%, Twins/Wave 62%, Sparse Giant 56%, Minimalist/Top-Heavy 47%, OG 40%, Triangulated 36%, Bottom-Heavy 35%, Vogel/Force 0%. Rejections: floating anchor 1225, empty layer 349, piece with no legs 131. At 1-3 ms per attempt, re-rolling is cheap.
 
+11. **No fused legs.** Two legs in the same layer must be on the same line or at least 2.4 mm apart center to center; closer than that they print as one lumpy, thick bar. (Before this rule: 25% of layers had one.) The curved_adjacent pair (3 mm) is fine. Such layers are re-legged.
+12. **A leg or U that crosses a lens opening is cut there**, exactly as the print is (the opening is a through-hole). The 3D view and studio render draw it cut, and the structure check treats the two halves as separate - they still count as attached through the frame they enter. (11% of U-arcs cross an opening.)
+
+### How it's verified
+
+`node tools/verify_physical.mjs [count]` rasterizes each layer's printed front slab at 0.1 mm (SCAD solids minus lens openings and rod holes), flood-fills the solid pieces, and requires every piece to stand on the ground and hold an anchor, every anchor to be attached, no loose fragments, and the same piece count as `checkLayer()`. It shares no connectivity code with `checkLayer()`; on unrestricted generator output the two flag exactly the same layers.
+
 ### Untouched anchors - why they happen
 
 Every lens picks **one random anchor** to be tangent to. With few lenses, an anchor can simply never be picked (or every attempt next to it is blocked). Measured unused anchors per layer: Micro Cluster (OG) 1.4, Twins 1.2, Wave Flow 0.9, Triangulated Core 0.7, most others 0.0-0.6. In that layer the disc prints but nothing touches it.
