@@ -86,6 +86,7 @@ export function rasterCheck(s, li) {
     const held = anchorLab.filter(l => l === p).length;
     if (!grounded[p] && !(pruned && held === s.anchors.length)) problems.push('piece not on the ground');
     if (!anchorLab.includes(p)) problems.push('piece holds no anchor');
+    else if (held === 1) problems.push('part held by only 1 anchor');   // it rocks on its rod (Mark, 2026-11-29)
   });
   shortFeet.forEach(d => problems.push(`foot ${d} mm above the floor`));
   const outer = li === 0 || li === s.layers.length - 1;
@@ -143,7 +144,7 @@ const t0 = Date.now();
 for (let k = 1; k <= N; k++) {
   const seed = k * 104729 + 17;
   // the viewer's path: generateStyled (default style = plain generation + tip rejection)
-  const s = S.generateStyled(e, { seed, accept: P.checkLayer }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
+  const s = S.generateStyled(e, { seed, accept: P.checkLayer }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: Object.keys(S.LAYOUTS)[Math.floor(k / 9) % 5] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
   const chk = P.checkSculpture(s);
   const rs = [];
   s.layers.forEach((L, i) => {

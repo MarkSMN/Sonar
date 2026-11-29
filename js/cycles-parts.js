@@ -290,6 +290,7 @@ export function sculptureToJSON(s, settings = {}) {
         ...(s.style ? { style: s.style, frontView: s.front } : {}),
         ...(s.legs ? { legs: s.legs, prune: s.prune } : {}),
         ...(s.anchorMode ? { anchorMode: s.anchorMode } : {}),
+        ...(s.layout ? { layout: s.layout } : {}),
         balance: (() => { const b = sculptureBalance(s); return { tipMarginMm: +b.margin.toFixed(2), centerOfGravity: b.com, feet: b.feet.length }; })(),
         dimensions: DIMS,
         anchors: anchorsOf(s),
@@ -834,6 +835,9 @@ export function checkLayer(layer, anchors, groundY, opts = {}) {
     const unheld = pieces.filter(c => !c.grounded && !carried(c));
     const unheldRings = unheld.flatMap(c => c.rings);
     const noFeet = sup && sup.outer && !pieces.some(c => c.grounded);
+    // Mark, 2026-11-29: a part held by one anchor rocks on its rod, even with its own foot
+    const minA = opts.minPartAnchors || 1;
+    const looseParts = pieces.filter(c => c.anchors.length > 0 && c.anchors.length < minA);
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
     if (lowRings.length) reasons.push(`${plural(lowRings.length, 'frame')} on the ground`);
@@ -841,6 +845,7 @@ export function checkLayer(layer, anchors, groundY, opts = {}) {
     if (floatingRings.length) reasons.push(`${plural(floatingRings.length, 'floating lens')}`.replace('lenss', 'lenses'));
     if (unheldRings.length) reasons.push(`${plural(unheld.length, 'piece')} without legs${sup ? ' (and not on all 3 rods)' : ''}`);
     if (noFeet) reasons.push('front/back layer without feet');
+    if (looseParts.length) reasons.push(`${plural(looseParts.length, 'part')} held by only 1 anchor`);
     if (a.danglingLegs.length) reasons.push(`${plural(a.danglingLegs.length, 'leg end')} in the air`);
     const crowded = crowdedLegs(layer, groundY);
     if (crowded.length) reasons.push(`${plural(crowded.length, 'leg pair')} fused into a thick bar`);
@@ -856,8 +861,12 @@ export function checkLayer(layer, anchors, groundY, opts = {}) {
         crowdedLegs: crowded,
         pieces: pieces.length,
         carried: pieces.filter(carried).length,
+        singleAnchorRings: [...new Set(looseParts.flatMap(c => c.rings))],
     };
 }
+
+/** The physical rules every finished layer must meet (generation may be looser). */
+export const PART_RULES = { minPartAnchors: 2 };
 
 /** Support rules for layer i of n (outer = front or back). */
 export function supportFor(i, n, anchors) {
@@ -888,7 +897,7 @@ export function checkSculpture(s) {
     const pruned = s.legs && s.legs !== 'classic';
     const n = s.layers.length;
     const layers = s.layers.map((l, i) => checkLayer(l, s.anchors, s.groundY,
-        pruned ? { support: supportFor(i, n, s.anchors) } : {}));
+        pruned ? { ...PART_RULES, support: supportFor(i, n, s.anchors) } : { ...PART_RULES }));
     const balance = sculptureBalance(s);
     return { layers, balance, ok: layers.every(r => r.ok) && (n < 3 || balance.margin >= 0) };
 }

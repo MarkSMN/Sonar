@@ -8,9 +8,11 @@
 // normal structure rules (accept), so every result is printable.
 
 import { sculptureBalance } from './cycles-parts.js';
-import { pruneLegs, LEG_MODES } from './cycles-structure.js';
+import { pruneLegs, connectParts, LEG_MODES } from './cycles-structure.js';
+import { checkLayer, PART_RULES } from './cycles-parts.js';
 import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
-export { LEG_MODES, ANCHOR_MODES };
+import { applyLayout, LAYOUTS } from './cycles-layouts.js';
+export { LEG_MODES, ANCHOR_MODES, LAYOUTS };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
@@ -196,9 +198,14 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: layerOpts(style, lc, baseOpts.seed) });
         const lo = layerOpts(style, lc, baseOpts.seed);
         s.layers.forEach((L, i) => { if (lo[i] && lo[i].colors) L.colorsHint = lo[i].colors; });
-        applyAnchorMode(engine, s, style.anchors, seed);
+        // a layout places its own lenses (and attaches anchors its own way, poles included)
+        if (LAYOUTS[style.layout] && style.layout !== 'homebase') applyLayout(engine, s, style.layout, seed);
+        else applyAnchorMode(engine, s, style.anchors, seed);
         rescueFailedLayers(engine, s, seed);
         s.layers.forEach(L => { delete L.colorsHint; });
+        // join parts held by a single anchor with bridges (a 1-anchor part rocks)
+        s.layers.forEach((L, i) => { if (L.rings.length) connectParts(L, s.anchors, s.groundY, seed + i * 977); });
+        s.layers.forEach(L => { if (L.rings.length && !checkLayer(L, s.anchors, s.groundY, PART_RULES).ok) { L.failed = true; L.reasons = checkLayer(L, s.anchors, s.groundY, PART_RULES).reasons; } });
         // a layer that never passed the rules, or a sculpture that would tip over
         const failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
         const misordered = ordered ? roleOrderViolations(s) : 0;

@@ -50,7 +50,7 @@ function units(s) {
 
 function layerOK(s, li) {
     const sup = P.supportFor(li, s.layers.length, s.anchors);
-    return P.checkLayer(s.layers[li], s.anchors, s.groundY, { support: sup }).ok;
+    return P.checkLayer(s.layers[li], s.anchors, s.groundY, { ...P.PART_RULES, support: sup }).ok;
 }
 
 /**
@@ -93,4 +93,79 @@ export function pruneLegs(s, { margin, seed, frozen = [] }) {
     }
     const after = count();
     return { removed, before, after, margin: P.sculptureBalance(s).margin };
+}
+
+// ---------------------------------------------------------------------------
+// Connecting parts with bridges (Mark, 2026-11-29). A part held by one anchor
+// rocks on its rod. The look that works: a bridge from one cluster to another,
+// often crossing a third cluster's frame on the way, so the whole layer becomes
+// one piece. Bridges first; never a lens where a bridge can do it.
+// ---------------------------------------------------------------------------
+const USES = {
+    single: ['C'], double: ['L', 'R'], left_only: ['L'], right_only: ['R'],
+    curved_lc: ['L', 'C'], curved_cr: ['C', 'R'], curved_lr: ['L', 'R'],
+};
+function usedPoints(L) {
+    const used = L.rings.map(r => new Set(USES[legName(r.legType)] || []));
+    for (const b of L.bridges || []) { used[b.lens1Index]?.add(b.lens1Position); used[b.lens2Index]?.add(b.lens2Position); }
+    return used;
+}
+function point(ring, pos) {
+    const o = P.DIMS.legOffset;
+    if (pos === 'L') return { x: ring.x - (ring.radius - o), y: ring.y };
+    if (pos === 'R') return { x: ring.x + (ring.radius - o), y: ring.y };
+    return { x: ring.x, y: ring.y + (ring.radius - o) };
+}
+function parts(L, anchors, groundY) {
+    return P.analyzeLayer(L, anchors, groundY, { framesGround: false }).components.filter(c => c.rings.length);
+}
+const weak = (cs) => cs.filter(c => c.anchors.length < 2).length;
+
+/**
+ * Add bridges until every part holds 2+ anchors (ideally one piece). Each step
+ * tries candidate bridges between lenses of different parts and keeps the one
+ * that joins the most (a bridge whose legs or U cross other frames can join
+ * three parts at once). Returns the number of bridges added.
+ */
+export function connectParts(L, anchors, groundY, seed, maxBridges = 4) {
+    const r = rng(seed ^ 0x2C1B3C6D);
+    let added = 0;
+    for (let step = 0; step < maxBridges; step++) {
+        const cs = parts(L, anchors, groundY);
+        if (cs.length <= 1 || weak(cs) === 0) break;
+        const compOf = new Map();
+        cs.forEach((c, ci) => c.rings.forEach(ri => compOf.set(ri, ci)));
+        const used = usedPoints(L);
+        const cands = [];
+        for (let i = 0; i < L.rings.length; i++) for (let j = 0; j < L.rings.length; j++) {
+            if (i >= j || compOf.get(i) === compOf.get(j)) continue;
+            const ci = cs[compOf.get(i)], cj = cs[compOf.get(j)];
+            if (ci.anchors.length >= 2 && cj.anchors.length >= 2) continue;   // only bridges that help a weak part
+            for (const p1 of ['L', 'C', 'R']) for (const p2 of ['L', 'C', 'R']) {
+                if (used[i].has(p1) || used[j].has(p2)) continue;
+                const a = point(L.rings[i], p1), b = point(L.rings[j], p2);
+                const ar = Math.abs(b.x - a.x) / 2, acy = groundY - ar;
+                if (ar < 2 || !(acy > L.rings[i].y + L.rings[i].radius && acy > L.rings[j].y + L.rings[j].radius)) continue;
+                cands.push({ lens1Index: i, lens1Position: p1, lens2Index: j, lens2Position: p2 });
+            }
+        }
+        for (let k = cands.length - 1; k > 0; k--) { const q = Math.floor(r() * (k + 1)); [cands[k], cands[q]] = [cands[q], cands[k]]; }
+        let best = null;
+        const before = weak(cs) * 100 + cs.length;
+        for (const b of cands.slice(0, 60)) {
+            L.bridges.push(b);
+            const chk = P.checkLayer(L, anchors, groundY);                  // no crowding, no dangling, ...
+            if (chk.ok) {
+                const after = parts(L, anchors, groundY);
+                const score = before - (weak(after) * 100 + after.length);
+                if (score > 0 && (!best || score > best.score)) best = { b, score };
+            }
+            L.bridges.pop();
+        }
+        if (!best) break;
+        L.bridges.push(best.b);
+        added++;
+    }
+    if (added) L.connectingBridges = (L.connectingBridges || 0) + added;
+    return added;
 }

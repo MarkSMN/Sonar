@@ -9,6 +9,8 @@ Ideas Mark wants to implement, in rough order. Every item keeps the physical rul
 - Phase 1, legs: balance model, Classic / Lean / Minimal pruning, footprint map (rule 15).
 - Anchors on poles: hanging lenses whose own leg drops through an anchor; Anchors menu Classic / Mixed / Poles (rule 16). Still to do: placing an anchor onto an existing leg of a classic layer.
 - Spread anchors: Spread menu Classic / Wide (120 mm+) / Far (170 mm+). Layers a homebase strategy can't solve with anchors that far apart (Micro Cluster (OG), small Telescope layers) are rebuilt as pole layers.
+- New lens layouts: Layout menu Drift / Constellation / Orbit / Mix (js/cycles-layouts.js). Each layer is a variation (its own anchor, direction or center), so the layers fan apart instead of stacking (layer centers 36 -> 60-75 mm apart).
+- Parts rule + connecting bridges: every part holds 2+ anchors; bridges join clusters (often crossing a third frame) so each layer prints as one piece (rule 17).
 
 ## Next
 
@@ -24,12 +26,8 @@ Seen in Mark's 2D edits (2026-11-29): an anchor attached only because a leg runs
   different heights: one vertical line through the depth.
 - This also fixes the "super cluster": a layer no longer has to ring every anchor with lenses.
 
-### New 3D-native lens strategies
-Most homebase strategies fall far short of their target lens count (for example, Halo aims for
-20-35 lenses and places 8) and hug the anchors, so 16 strategies collapse into about three looks
-("micro cluster" dominates). Ideas: Drift (each layer chains away from one anchor in its own
-direction), Constellation (small groups with empty space between them), Orbit (one big lens with
-satellites tangent to its outside edge).
+### More layouts
+Ideas not built yet: Echo (the same shape repeated through the three layers), Rain (lenses hanging at different heights from a high bridge), Window (a ring of lenses around an empty center).
 
 ### Suspended lenses (Phase 2 of the leg logic)
 A lens held only by structure: a leg through its frame, sitting in a U, or a single bridge to one

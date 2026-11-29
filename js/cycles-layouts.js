@@ -1,0 +1,201 @@
+// Cycles 3D - lens layouts built for the 3-layer piece (ROADMAP: new 3D-native strategies).
+//
+// The homebase strategies mostly fall short of their lens counts and hug the
+// anchors, so 16 of them collapse into about three looks. These layouts place
+// lenses on purpose, keeping the core rule: every lens is tangent to an anchor or
+// to another lens, or hangs on a pole (its own leg drops through an anchor).
+// Each layer is a different variation, so the three layers relate instead of
+// stacking:
+//   Drift         - each layer chains lenses away from its own anchor, in its own
+//                   direction (the three layers fan apart).
+//   Constellation - a small group at each anchor; the space between the anchors
+//                   is kept empty.
+//   Orbit         - one big lens per layer with small satellites tangent to its
+//                   outside edge; a different anchor is the center in each layer.
+// Legs come from the homebase leg logic (legUp); every layer goes through
+// P.checkLayer and is retried until it passes.
+import * as P from './cycles-parts.js';
+import { rng, legUp } from './cycles-poles.js';
+
+export const LAYOUTS = {
+    homebase:      { name: 'Homebase strategies (as before)' },
+    drift:         { name: 'Drift (layers fan apart)' },
+    constellation: { name: 'Constellation (groups + empty space)' },
+    orbit:         { name: 'Orbit (big lens + satellites)' },
+    mix:           { name: 'Mix (a different layout per layer)' },
+};
+const KINDS = ['drift', 'constellation', 'orbit'];
+const D = P.DIMS, aR = D.anchorDiameter / 2;
+
+class Builder {
+    constructor(o) {
+        Object.assign(this, o);
+        this.r = rng(o.seed ^ 0x6C8E9CF5);
+        this.rings = [];
+        this.poles = [];
+        this.attached = new Set();
+        this.voids = [];                      // [{x, y, r}] areas kept empty
+    }
+    between(a, b) { return a + this.r() * (b - a); }
+    color() { return this.colors[Math.floor(this.r() * this.colors.length)]; }
+    fits(c) {
+        const { width: W, height: H, groundY: G } = this;
+        if (c.radius < 6) return false;
+        if (c.x - c.radius < -W / 2 + 2 || c.x + c.radius > W / 2 - 2) return false;
+        if (c.y - c.radius < -H / 2 + 2 || c.y + c.radius > G - 8) return false;
+        for (const q of this.rings) if (Math.hypot(c.x - q.x, c.y - q.y) < c.radius + q.radius - 0.2) return false;
+        for (const a of this.anchors) if (Math.hypot(c.x - a.x, c.y - a.y) < c.radius + aR - 0.2) return false;
+        for (const v of this.voids) if (Math.hypot(c.x - v.x, c.y - v.y) < c.radius + v.r) return false;
+        return true;
+    }
+    add(c) { c.color = c.color || this.color(); this.rings.push(c); return this.rings.length - 1; }
+    // a lens tangent to anchor ai at angle th
+    tangentToAnchor(ai, R, th) {
+        const a = this.anchors[ai];
+        const c = { x: a.x + Math.cos(th) * (R + aR), y: a.y + Math.sin(th) * (R + aR), radius: R };
+        if (!this.fits(c)) return -1;
+        this.attached.add(ai);
+        return this.add(c);
+    }
+    // a lens tangent to ring k at angle th
+    tangentToRing(k, R, th) {
+        const p = this.rings[k];
+        const c = { x: p.x + Math.cos(th) * (p.radius + R), y: p.y + Math.sin(th) * (p.radius + R), radius: R };
+        return this.fits(c) ? this.add(c) : -1;
+    }
+    // a lens hanging above anchor ai whose own leg drops through it
+    pole(ai, R, gap) {
+        const a = this.anchors[ai];
+        const kind = this.r() < 0.5 ? 'single' : this.r() < 0.5 ? 'left_only' : 'right_only';
+        const y = a.y - aR - gap - R;
+        const x = kind === 'single' ? a.x : kind === 'left_only' ? a.x + (R - D.legOffset) : a.x - (R - D.legOffset);
+        const c = { x, y, radius: R };
+        if (!this.fits(c)) return -1;
+        const k = this.add(c);
+        this.poles.push({ ring: k, legType: kind, anchor: ai });
+        this.attached.add(ai);
+        return k;
+    }
+    // attach anchor ai somehow (pole first with probability pPole)
+    attach(ai, pPole, rMin, rMax) {
+        for (let t = 0; t < 40; t++) {
+            const R = this.between(rMin, rMax) * this.scale;
+            const k = (t < 25 && this.r() < pPole)
+                ? this.pole(ai, R, this.between(3, 60))
+                : this.tangentToAnchor(ai, R, -Math.PI * this.r());
+            if (k >= 0) return k;
+        }
+        return -1;
+    }
+    attachRest(pPole) {
+        for (let ai = 0; ai < this.anchors.length; ai++) {
+            if (this.attached.has(ai)) continue;
+            if (this.attach(ai, pPole, 14, 34) < 0) return false;
+        }
+        return true;
+    }
+}
+
+// ---------------------------------------------------------------- layouts
+function drift(b) {
+    const home = b.variant % b.anchors.length;
+    // each layer drifts its own way: thirds of a turn apart, pulled upward
+    let dir = b.baseAngle + (2 * Math.PI / 3) * b.variant;
+    dir = Math.atan2(Math.sin(dir) - 0.6, Math.cos(dir));           // bias up (y is down)
+    let R = b.between(18, 40) * b.scale;
+    let k = -1;
+    for (let t = 0; t < 30 && k < 0; t++) k = b.tangentToAnchor(home, R, dir + b.between(-0.5, 0.5));
+    if (k < 0) k = b.attach(home, 0.5, 16, 40);
+    if (k < 0) return false;
+    const grow = b.r() < 0.5 ? 0.82 : 1.15;                          // the trail shrinks or swells
+    const n = 3 + Math.floor(b.r() * 5);
+    for (let i = 0; i < n; i++) {
+        R = Math.max(8, Math.min(60 * b.scale, R * grow * b.between(0.85, 1.15)));
+        let next = -1;
+        for (let t = 0; t < 20 && next < 0; t++) next = b.tangentToRing(k, R, dir + b.between(-0.7, 0.7));
+        if (next < 0) break;
+        k = next;
+    }
+    return b.attachRest(0.7);
+}
+
+function constellation(b) {
+    const A = b.anchors;
+    const cx = A.reduce((s, a) => s + a.x, 0) / A.length, cy = A.reduce((s, a) => s + a.y, 0) / A.length;
+    const minD = Math.min(...A.flatMap((a, i) => A.map((q, j) => (i < j ? Math.hypot(a.x - q.x, a.y - q.y) : Infinity))));
+    b.voids.push({ x: cx, y: cy, r: Math.max(12, minD * 0.3) });   // the empty middle
+    for (let ai = 0; ai < A.length; ai++) {
+        const first = b.attach(ai, 0.5, 14, 32);
+        if (first < 0) return false;
+        const group = [first];
+        const n = Math.floor(b.r() * 3);                             // 0-2 satellites per group
+        for (let i = 0; i < n; i++) {
+            const p = group[Math.floor(b.r() * group.length)];
+            let k = -1;
+            for (let t = 0; t < 20 && k < 0; t++) k = b.tangentToRing(p, b.between(9, 26) * b.scale, b.r() * Math.PI * 2);
+            if (k >= 0) group.push(k);
+        }
+    }
+    return true;
+}
+
+function orbit(b) {
+    const center = b.variant % b.anchors.length;
+    let big = -1;
+    for (let t = 0; t < 40 && big < 0; t++) {
+        const R = b.between(42, 78) * b.scale * (1 - t / 80);       // shrink if it won't fit
+        big = (b.r() < 0.4)
+            ? b.pole(center, R, b.between(3, 40))
+            : b.tangentToAnchor(center, R, -Math.PI * b.r());
+    }
+    if (big < 0) return false;
+    const n = 3 + Math.floor(b.r() * 5);
+    const span = b.between(Math.PI * 0.8, Math.PI * 2), start = b.r() * Math.PI * 2;
+    const sat = b.between(7, 20) * b.scale;
+    for (let i = 0; i < n; i++) {
+        const th = start + (span * i) / n + b.between(-0.08, 0.08);
+        for (let t = 0; t < 6; t++) if (b.tangentToRing(big, sat * b.between(0.8, 1.25), th + t * 0.05) >= 0) break;
+    }
+    return b.attachRest(0.6);
+}
+
+const BUILD = { drift, constellation, orbit };
+
+/** One layer with a layout. Returns a layer snapshot or null. */
+export function buildLayoutLayer(engine, kind, o) {
+    const b = new Builder({ ...o, scale: o.lensScale || 1 });
+    b.baseAngle = rng(o.sculptureSeed ^ 0x1B873593)() * Math.PI * 2;  // shared by the layers of one sculpture
+    if (!BUILD[kind](b)) return null;
+    if (b.attached.size < o.anchors.length) return null;
+    const L = legUp(engine, b.rings, b.poles, { ...o, legStrategy: Math.floor(b.r() * engine.LEG_STRATEGIES.length) });
+    L.strategy = LAYOUTS[kind].name.split(' (')[0];
+    return L;
+}
+
+/** Replace the (unfrozen) layers of s with layout layers; each is retried until it passes. */
+export function applyLayout(engine, s, layout, seed, opts = {}) {
+    if (!LAYOUTS[layout] || layout === 'homebase') return s;
+    const pick = rng(seed ^ 0x5BD1E995);
+    s.layers.forEach((old, li) => {
+        if ((opts.frozen || []).includes(li)) return;
+        const kind = layout === 'mix' ? KINDS[Math.floor(pick() * KINDS.length)] : layout;
+        let colors = [...new Set(old.rings.map(r => r.color))];
+        if (!colors.length) colors = old.colorsHint || (engine.COLOR_PALETTES[old.palette] || {}).colors || ['#FAFF78', '#008CFF', '#FADCFF'];
+        for (let t = 0; t < 30; t++) {
+            const L = buildLayoutLayer(engine, kind, {
+                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace,
+                seed: (seed * 31 + li * 7919 + t * 104729) >>> 0, sculptureSeed: seed, variant: li + Math.floor(t / 10),
+                colors: old.colorsHint || colors, lensScale: old.lensScale || s.lensScale || 1, index: li,
+            });
+            if (L && P.checkLayer(L, s.anchors, s.groundY).ok) {
+                L.palette = old.palette;
+                if (old.role) { L.role = old.role; L.lensScale = old.lensScale; }
+                s.layers[li] = L;
+                return;
+            }
+        }
+        old.layoutFailed = kind;                                     // keep the layer it had
+    });
+    s.layout = layout;
+    return s;
+}

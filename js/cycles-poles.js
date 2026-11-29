@@ -12,7 +12,7 @@
 // if it is physically sound.
 import * as P from './cycles-parts.js';
 
-function rng(seed) {
+export function rng(seed) {
     let a = seed >>> 0;
     return () => {
         a = (a + 0x6D2B79F5) >>> 0;
@@ -87,20 +87,27 @@ export function buildPoleLayer(engine, o) {
     }
 
     // 3. legs from the homebase leg logic, then the pole legs on top
+    const L = legUp(engine, rings, poles, { ...o, legStrategy: Math.floor(r() * engine.LEG_STRATEGIES.length) });
+    L.strategy = 'Poles';
+    return L;
+}
+
+/**
+ * Legs for lenses placed by our own builders: the homebase leg logic for all of
+ * them, then each pole lens gets its pole leg back (and no bridge may reuse
+ * that attachment point, which would double the leg).
+ */
+export function legUp(engine, rings, poles, o) {
     const L = engine.legsForLayer({
         rings, anchors: o.anchors, workspace: o.workspace, index: o.index,
-        legStrategy: Math.floor(r() * engine.LEG_STRATEGIES.length), seed: o.seed ^ 0x2545F491,
+        legStrategy: o.legStrategy, seed: o.seed ^ 0x2545F491,
     });
     for (const pl of poles) {
         L.rings[pl.ring].legType = pl.legType;
         L.rings[pl.ring].adjacentRingIndex = -1;
-        // a bridge may not use the pole leg's attachment point (it would double the leg)
         const pos = pl.legType === 'single' ? 'C' : pl.legType === 'left_only' ? 'L' : 'R';
         L.bridges = L.bridges.filter(b => !((b.lens1Index === pl.ring && b.lens1Position === pos) || (b.lens2Index === pl.ring && b.lens2Position === pos)));
     }
-    // any other lens that ended up with a curved_adjacent partner that is a pole lens keeps it;
-    // the structure check decides whether the layer is sound
-    L.strategy = 'Poles';
     L.poles = poles.length;
     return L;
 }

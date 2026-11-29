@@ -148,6 +148,10 @@
             <select class="grow" id="styleOverlap"></select>
         </div>
         <div class="row">
+            <label>Layout</label>
+            <select class="grow" id="styleLayout"></select>
+        </div>
+        <div class="row">
             <label>Spread</label>
             <select class="grow" id="styleSpread"></select>
         </div>
@@ -328,7 +332,7 @@ const state = {
     tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -876,8 +880,8 @@ function frameCamera(mode = 'angle') {
 // ------------------------------------------------------------------ generation
 function styleHash(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic'))
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}` : '');
+    return `seed=${s.seed}` + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}` : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
@@ -887,6 +891,7 @@ function readStyleHash() {
     if (S.LEG_MODES[get('legs')]) state.style.legs = get('legs');
     if (S.ANCHOR_MODES[get('anchors')]) state.style.anchors = get('anchors');
     if (S.SPREAD_MODES[get('spread')]) state.style.spread = get('spread');
+    if (S.LAYOUTS[get('layout')]) state.style.layout = get('layout');
 }
 // Top-down footprint: x across the piece, depth front (bottom) to back (top).
 function drawFootprint() {
@@ -916,6 +921,13 @@ function styleHelpText() {
     if (state.style.depth !== 'random') lines.push(`<b>${d.name}:</b> ${d.help} A lens strategy you pick on a layer below overrides its role.`);
     if (state.style.color !== 'palette') lines.push(`<b>${c.name}:</b> ${c.help} (Replaces the layer palettes below.)`);
     if (state.style.overlap !== 'any') lines.push('Picks the closest of 8 candidates to the overlap target (same seed, same pick).');
+    const LH = {
+        drift: 'each layer chains lenses away from its own anchor, in its own direction, so the three layers fan apart.',
+        constellation: 'a small group at each anchor (some on poles), with the space between the anchors kept empty.',
+        orbit: 'one big lens per layer with small satellites tangent to its outside edge; a different anchor is the center in each layer.',
+        mix: 'each layer gets Drift, Constellation or Orbit.',
+    };
+    if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]} Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)`);
     if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
     if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
     if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
@@ -1389,6 +1401,8 @@ function syncStyleControls() {
     $('styleLegs').value = state.style.legs;
     $('styleAnchors').value = state.style.anchors;
     $('styleSpread').value = state.style.spread;
+    $('styleLayout').value = state.style.layout;
+    $('styleAnchors').disabled = state.style.layout !== 'homebase';   // layouts attach anchors their own way
     $('styleHelp').innerHTML = styleHelpText();
 }
 function bind() {
@@ -1417,6 +1431,7 @@ function bind() {
     fillSelect($('styleLegs'), Object.entries(S.LEG_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleAnchors'), Object.entries(S.ANCHOR_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleSpread'), Object.entries(S.SPREAD_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleLayout'), Object.entries(S.LAYOUTS).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
@@ -1424,6 +1439,7 @@ function bind() {
     $('styleLegs').onchange = onStyle('legs');
     $('styleAnchors').onchange = onStyle('anchors');
     $('styleSpread').onchange = onStyle('spread');
+    $('styleLayout').onchange = onStyle('layout');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };
