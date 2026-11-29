@@ -77,15 +77,11 @@
     #favs .fav:hover .x { display: block; }
     #favsEmpty { color: #666; font-size: 10px; }
     #panelToggle { display: none; }
-    #renderView {
-        position: fixed; inset: 0; z-index: 20; display: none;
-        background: rgba(10,10,10,.92); align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 16px;
-    }
-    #renderView.open { display: flex; }
-    #renderView img { max-width: 100%; max-height: calc(100% - 60px); box-shadow: 0 8px 40px rgba(0,0,0,.5); background: #fff; }
-    #renderView .bar { display: flex; gap: 8px; align-items: center; color: #aaa; font-size: 11px; }
-    #renderBusy { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(255,255,255,.55); color: #333; font-size: 12px; letter-spacing: .1em; }
-    #renderBusy.on { display: flex; }
+    #still { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; z-index: 1; background: #fff; }
+    #hud, #autoBadge { z-index: 2; }
+    #toast { z-index: 3; }
+    #stillHint { position: absolute; right: 14px; bottom: 12px; z-index: 2; display: none; color: #777; font-size: 10px; letter-spacing: .08em; pointer-events: none; }
+    #stillHint.on { display: block; }
 
     @media (max-width: 800px) {
         body { flex-direction: column; }
@@ -108,15 +104,7 @@
     <div id="hud"><div class="title">CYCLES 3D</div><div id="hudInfo"></div></div>
     <div id="autoBadge">AUTO</div>
     <div id="toast"></div>
-    <div id="renderBusy">RENDERING…</div>
-</div>
-<div id="renderView">
-    <img id="renderImg" alt="Studio render">
-    <div class="bar">
-        <span id="renderInfo"></span>
-        <button id="btnRenderDownload" class="primary">Download PNG</button>
-        <button id="btnRenderClose">Close (Esc)</button>
-    </div>
+    <div id="stillHint">RENDERED · DRAG TO ORBIT</div>
 </div>
 
 <div id="panel">
@@ -128,7 +116,8 @@
             <button class="primary wide" id="btnNew" title="Space">New sculpture (Space)</button>
             <button id="btnAuto" title="A">Auto: off (A)</button>
             <button id="btnFav" title="F">★ Favorite (F)</button>
-            <button class="wide" id="btnRender" title="R" style="background:#2d4a6b;border-color:#4b78a8;color:#fff">Render studio image (R)</button>
+            <button id="btnRender" title="R" style="background:#2d4a6b;border-color:#4b78a8;color:#fff">Rendered view (R)</button>
+            <button id="btnStudioPNG" title="1536 x 1920">Studio PNG ↓</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -214,6 +203,7 @@
             <input class="grow" type="number" id="layerGap" min="5" max="150" step="0.01" value="33.34" title="Open space between layers. 33.34 mm = a 3in rod through three 3.175 mm anchors">
             <span class="val">mm</span>
         </div>
+        <label class="check"><input type="checkbox" id="renderedView" checked> Show the rendered view when a composition loads</label>
         <label class="check"><input type="checkbox" id="showLenses" checked> Lenses</label>
         <label class="check"><input type="checkbox" id="showRods" checked> 3" rods</label>
         <label class="check"><input type="checkbox" id="showRings" checked> Retaining rings</label>
@@ -222,8 +212,6 @@
             <input class="grow" type="range" id="tint" min="0.5" max="4" step="0.1" value="1.0" title="How strongly each lens filters light">
             <span class="val" id="tintVal">1.0</span>
         </div>
-        <label class="check"><input type="checkbox" id="coloredLight" checked> Colored light on wall + floor</label>
-        <label class="check"><input type="checkbox" id="showWall" checked> Wall behind</label>
         <label class="check"><input type="checkbox" id="showFloor" checked> Floor + shadow</label>
         <label class="check"><input type="checkbox" id="turntable"> Turntable</label>
         <label class="check"><input type="checkbox" id="darkBg"> Dark background</label>
@@ -259,7 +247,7 @@
         <div class="section-title">Keys</div>
         <div class="help">
             <b>Space</b> new · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
-            <b>1 2 3</b> lock layer · <b>E</b> explode · <b>R</b> render · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> front view · <b>S</b> save bundle
+            <b>1 2 3</b> lock layer · <b>E</b> explode ·  <b>R</b> rendered view · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> rendered front view · <b>S</b> save bundle
         </div>
     </div>
 </div>
@@ -295,8 +283,8 @@ const state = {
     frameColors: ['#222222', '#222222', '#222222'],
     explode: 1,
     layerGap: D.layerGap,
-    showLenses: true, showRods: true, showFloor: true, showWall: true,
-    tint: 1.0, coloredLight: true, wallGap: 45, colorSet: 'acrylic',
+    showLenses: true, showRods: true, showFloor: true, showWall: false,
+    tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
     turntable: false, darkBg: false,
     auto: false, autoSecs: 4,
 };
@@ -425,7 +413,11 @@ function resize() {
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
 }
-new ResizeObserver(resize).observe(view);
+let stillResizeTimer;
+new ResizeObserver(() => {
+    resize();
+    if (stillOn) { clearTimeout(stillResizeTimer); stillResizeTimer = setTimeout(showStill, 120); }
+}).observe(view);
 
 // ------------------------------------------------------------------ geometry builders (raw homebase coords: y down, z = SCAD z)
 const SEG = 96;
@@ -748,7 +740,8 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
         historyIndex = history.length - 1;
     }
     buildScene();
-    if (firstTime || reframe) frameCamera('angle');
+    if (state.renderedView) showStill();
+    else { hideStill(); if (firstTime || reframe) frameCamera('angle'); }
     updateInfo();
     try { window.history.replaceState(null, '', '#seed=' + s.seed); } catch {}
 }
@@ -929,7 +922,7 @@ const STUDIO = {
     floorFar: [233, 237, 248], floorNear: [182, 186, 195],
 };
 
-function studioCamera(s) {
+function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
     const t = Math.tan(THREE.MathUtils.degToRad(STUDIO.fov / 2));
     const pitch = Math.atan((STUDIO.horizonFrac - 0.5) * 2 * t);           // camera tilts up
     const gBelow = Math.atan((STUDIO.groundFrac - 0.5) * 2 * t) - pitch;  // ground contact below level
@@ -945,7 +938,7 @@ function studioCamera(s) {
     const camH = a * dist;                                   // above the floor
     const cx = isFinite(minX) ? (minX + maxX) / 2 : 0;
     const midZ = layerZ(s.layers.length - 1) / 2;
-    const cam = new THREE.PerspectiveCamera(STUDIO.fov, STUDIO.width / STUDIO.height, 1, 20000);
+    const cam = new THREE.PerspectiveCamera(STUDIO.fov, aspect, 1, 20000);
     cam.position.set(cx, -s.groundY + camH, midZ + dist);
     cam.lookAt(cx, -s.groundY + camH + Math.tan(pitch) * dist, midZ);
     return { cam, dist };
@@ -965,15 +958,24 @@ function floorGradientMaterial(camZ, dist) {
     });
 }
 
-async function renderStudio() {
-    if (!sculpture) return null;
-    const t0 = performance.now();
-    const r2 = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    r2.setPixelRatio(1);
-    r2.setSize(STUDIO.width, STUDIO.height, false);
-    r2.outputColorSpace = THREE.SRGBColorSpace;
-    r2.toneMapping = THREE.NoToneMapping;
+// One persistent studio renderer. Its canvas sits over the live view as the
+// "still": shown when a composition loads, hidden as soon as you orbit.
+let studioR = null;
+function studioRenderer() {
+    if (studioR) return studioR;
+    studioR = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    studioR.setPixelRatio(1);
+    studioR.outputColorSpace = THREE.SRGBColorSpace;
+    studioR.toneMapping = THREE.NoToneMapping;
+    studioR.domElement.id = 'still';
+    view.appendChild(studioR.domElement);
+    return studioR;
+}
 
+// Draw the studio image at width x height into the studio canvas (synchronous).
+function renderStudioTo(width, height) {
+    const r2 = studioRenderer();
+    r2.setSize(width, height, false);
     const sc = new THREE.Scene();
     sc.background = new THREE.Color(0xffffff);
     const black = new THREE.MeshBasicMaterial({ color: 0x000000 });
@@ -985,7 +987,6 @@ async function renderStudio() {
         if (!mats.has(c)) mats.set(c, new THREE.MeshBasicMaterial({ color: new THREE.Color(c), ...MULTIPLY }));
         return mats.get(c);
     };
-    const groups = [];
     try {
         sculpture.layers.forEach((layer, i) => {
             const g = new THREE.Group();
@@ -994,23 +995,21 @@ async function renderStudio() {
             const geos = buildLayerStructure(layer, sculpture.groundY, null, false);
             if (geos.normal) g.add(new THREE.Mesh(geos.normal, black));
             for (const { color, geo } of buildLayerLenses(layer)) g.add(new THREE.Mesh(geo, lensMat(color)));
-            sc.add(g); groups.push(g);
+            sc.add(g);
         });
     } finally {
         state.lensLook = keepLook; state.colorSet = keepSet; state.tint = keepTint;
     }
-    // rods
     const n = sculpture.layers.length, len = -(layerZ(n - 1) - D.frameHeight), side = D.anchorHole - 0.2;
     for (const a of sculpture.anchors) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(side, side, len), black);
         m.position.set(a.x, -a.y, -len / 2);
         sc.add(m);
     }
-    const { cam, dist } = studioCamera(sculpture);
-    // mirror floor + gray gradient multiplied over it
+    const { cam, dist } = studioCamera(sculpture, width / height);
     const floorY = -sculpture.groundY;
     const mirror = new Reflector(new THREE.PlaneGeometry(40000, 40000), {
-        clipBias: 0.003, textureWidth: STUDIO.width, textureHeight: STUDIO.height, color: 0xffffff,
+        clipBias: 0.003, textureWidth: width, textureHeight: height, color: 0xffffff,
     });
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = floorY - 0.05;
@@ -1022,34 +1021,36 @@ async function renderStudio() {
     sc.add(tint);
 
     r2.render(sc, cam);
-    const blob = await new Promise(res => r2.domElement.toBlob(res, 'image/png'));
-    // clean up the one-off scene
     disposeTree(sc);
     mats.forEach(m => m.dispose()); black.dispose();
     mirror.getRenderTarget().dispose();
-    r2.dispose();
-    return { blob, ms: performance.now() - t0 };
 }
 
-let lastRender = null;
-async function openStudioRender() {
+let stillOn = false;
+function showStill() {
     if (!sculpture) return;
-    $('renderBusy').classList.add('on');
-    await new Promise(r => setTimeout(r, 30));     // let the busy label paint
-    try {
-        const res = await renderStudio();
-        if (!res) return;
-        if (lastRender) URL.revokeObjectURL(lastRender.url);
-        lastRender = { ...res, url: URL.createObjectURL(res.blob), seed: sculpture.seed };
-        $('renderImg').src = lastRender.url;
-        $('renderInfo').textContent = `seed ${sculpture.seed} · ${STUDIO.width}×${STUDIO.height} · ${Math.round(res.ms)} ms`;
-        $('renderView').classList.add('open');
-    } catch (err) {
-        console.error(err);
-        toast('Render failed: ' + err.message);
-    } finally {
-        $('renderBusy').classList.remove('on');
-    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(2, Math.round(view.clientWidth * dpr)), h = Math.max(2, Math.round(view.clientHeight * dpr));
+    renderStudioTo(w, h);
+    studioRenderer().domElement.style.display = 'block';
+    $('stillHint').classList.add('on');
+    stillOn = true;
+    frameCamera('front');          // orbiting starts from the same front view
+}
+function hideStill() {
+    if (!stillOn) return;
+    studioRenderer().domElement.style.display = 'none';
+    $('stillHint').classList.remove('on');
+    stillOn = false;
+}
+
+// Full-size 4:5 studio PNG (1536 x 1920), like the C4D renders.
+async function studioPNG() {
+    if (!sculpture) return null;
+    renderStudioTo(STUDIO.width, STUDIO.height);
+    const blob = await new Promise(res => studioRenderer().domElement.toBlob(res, 'image/png'));
+    if (stillOn) showStill();      // put the in-view still back at view size
+    return blob;
 }
 
 const exportSettings = () => ({ layerGap: state.layerGap, frameColors: state.frameColors.slice(0, sculpture.layers.length) });
@@ -1074,8 +1075,8 @@ async function exportBundle() {
     const hb = root.folder('homebase_layers');
     sculpture.layers.forEach((_, i) => hb.file(`${baseName()}_layer${i + 1}.json`, JSON.stringify(P.layerToHomebaseJSON(sculpture, i), null, 2)));
     root.file(`${baseName()}.png`, await pngBlob());
-    const studio = await renderStudio();
-    if (studio) root.file(`${baseName()}_studio.png`, studio.blob);
+    const studio = await studioPNG();
+    if (studio) root.file(`${baseName()}_studio.png`, studio);
     root.file('README.txt', readme());
     const blob = await zip.generateAsync({ type: 'blob', platform: 'UNIX' });
     download(`${baseName()}.zip`, blob);
@@ -1158,9 +1159,20 @@ function bind() {
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };
-    $('btnRender').onclick = openStudioRender;
-    $('btnRenderClose').onclick = () => $('renderView').classList.remove('open');
-    $('btnRenderDownload').onclick = () => { if (lastRender) download(`cycles3d_${lastRender.seed}_studio.png`, lastRender.blob); };
+    $('btnRender').onclick = () => (stillOn ? hideStill() : showStill());
+    $('btnStudioPNG').onclick = async () => { const b = await studioPNG(); if (b) download(`${baseName()}_studio.png`, b); };
+    $('renderedView').onchange = (e) => { state.renderedView = e.target.checked; if (state.renderedView) showStill(); else hideStill(); };
+    // any orbit / zoom on the view switches to the live 3D view
+    renderer.domElement.addEventListener('pointerdown', hideStill, true);
+    renderer.domElement.addEventListener('wheel', hideStill, { capture: true, passive: true });
+    // changing how the live view looks reveals the live view
+    document.querySelectorAll('#panel .section').forEach(sec => {
+        const t = sec.querySelector('.section-title')?.textContent || '';
+        if (/^(Look|Structure)/.test(t)) {
+            sec.addEventListener('input', (e) => { if (e.target.id !== 'renderedView') hideStill(); });
+            sec.addEventListener('change', (e) => { if (e.target.id !== 'renderedView') hideStill(); });
+        }
+    });
     $('frameScheme').onchange = (e) => {
         state.frameScheme = e.target.value;
         if (FRAME_SCHEMES[state.frameScheme]) state.frameColors = FRAME_SCHEMES[state.frameScheme].slice();
@@ -1172,16 +1184,14 @@ function bind() {
     $('showLenses').onchange = (e) => { state.showLenses = e.target.checked; buildScene(); };
     $('tint').oninput = (e) => { $('tintVal').textContent = (+e.target.value).toFixed(1); };
     $('tint').onchange = (e) => { state.tint = +e.target.value; buildScene(); };
-    $('coloredLight').onchange = (e) => { state.coloredLight = e.target.checked; buildScene(); };
-    $('showWall').onchange = (e) => { state.showWall = e.target.checked; buildScene(); };
     $('showRods').onchange = (e) => { state.showRods = e.target.checked; if (rodGroup) rodGroup.visible = state.showRods; };
     $('showFloor').onchange = (e) => { state.showFloor = e.target.checked; buildScene(); };
     $('turntable').onchange = (e) => { state.turntable = e.target.checked; controls.autoRotate = state.turntable; };
     $('darkBg').onchange = (e) => { state.darkBg = e.target.checked; applyBackground(); };
     $('showRings').onchange = (e) => { state.showRings = e.target.checked; buildScene(); };
     $('highlight').onchange = (e) => { state.highlight = e.target.checked; buildScene(); };
-    $('btnFront').onclick = () => frameCamera('front');
-    $('btnAngle').onclick = () => frameCamera('angle');
+    $('btnFront').onclick = () => { hideStill(); frameCamera('front'); };
+    $('btnAngle').onclick = () => { hideStill(); frameCamera('angle'); };
 
     $('btnBundle').onclick = exportBundle;
     $('btnJSON').onclick = () => download(`${baseName()}.json`, JSON.stringify(P.sculptureToJSON(sculpture, exportSettings()), null, 2), 'application/json');
@@ -1199,13 +1209,9 @@ function bind() {
     };
 
     window.addEventListener('keydown', (e) => {
-        if (e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key.toLowerCase();
-        if ($('renderView').classList.contains('open')) {
-            if (k === 'escape' || k === 'r') $('renderView').classList.remove('open');
-            return;
-        }
-        if (k === 'r') { openStudioRender(); return; }
+        if (k === 'r') { stillOn ? hideStill() : showStill(); return; }
         if (k === ' ') { e.preventDefault(); generate(randomSeed()); }
         else if (k === 'a') setAuto(!state.auto);
         else if (k === 'f') addFavorite();
@@ -1213,7 +1219,7 @@ function bind() {
         else if (k === 'arrowright') stepHistory(1);
         else if (k === 'e') { const v = state.explode > 1.05 ? 1 : 2.5; $('explode').value = v; $('explode').dispatchEvent(new Event('input')); }
         else if (k === 't') { $('turntable').checked = !state.turntable; $('turntable').dispatchEvent(new Event('change')); }
-        else if (k === 'v') frameCamera('front');
+        else if (k === 'v') showStill();
         else if (k === 'h') { $('highlight').checked = !state.highlight; $('highlight').dispatchEvent(new Event('change')); }
         else if (k === 's') exportBundle();
         else if (['1', '2', '3'].includes(k)) toggleLock(+k - 1);
@@ -1247,7 +1253,7 @@ function stepHistory(d) {
 function animate() {
     requestAnimationFrame(animate);
     controls.update();
-    renderer.render(scene, camera);
+    if (!stillOn) renderer.render(scene, camera);   // the still covers the view
 }
 
 bind();
