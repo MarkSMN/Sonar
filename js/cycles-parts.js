@@ -862,6 +862,7 @@ export function checkLayer(layer, anchors, groundY, opts = {}) {
         pieces: pieces.length,
         carried: pieces.filter(carried).length,
         singleAnchorRings: [...new Set(looseParts.flatMap(c => c.rings))],
+        parts: pieces,          // the components with lenses (for callers that need them)
     };
 }
 

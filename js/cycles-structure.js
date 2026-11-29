@@ -152,13 +152,15 @@ export function connectParts(L, anchors, groundY, seed, maxBridges = 4) {
         for (let k = cands.length - 1; k > 0; k--) { const q = Math.floor(r() * (k + 1)); [cands[k], cands[q]] = [cands[q], cands[k]]; }
         let best = null;
         const before = weak(cs) * 100 + cs.length;
+        let sinceBest = 0;
         for (const b of cands.slice(0, 60)) {
+            if (best && ++sinceBest > 8) break;                              // good enough: a few more tries for a better join
             L.bridges.push(b);
             const chk = P.checkLayer(L, anchors, groundY);                  // no crowding, no dangling, ...
             if (chk.ok) {
-                const after = parts(L, anchors, groundY);
+                const after = chk.parts;                                     // same analysis, no second pass
                 const score = before - (weak(after) * 100 + after.length);
-                if (score > 0 && (!best || score > best.score)) best = { b, score };
+                if (score > 0 && (!best || score > best.score)) { best = { b, score }; sinceBest = 0; }
             }
             L.bridges.pop();
         }

@@ -135,6 +135,7 @@
 
     <div class="section">
         <div class="section-title">Style <span class="help">how the 3 layers relate</span></div>
+        <label class="check"><input type="checkbox" id="shuffleStyle" checked> Shuffle the style with every new sculpture (Space, New, Auto)</label>
         <div class="row">
             <label>Depth</label>
             <select class="grow" id="styleDepth"></select>
@@ -332,6 +333,7 @@ const state = {
     tint: 1.0, coloredLight: false, wallGap: 45, colorSet: 'acrylic', renderedView: true,
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
+    shuffleStyle: true,
     style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
@@ -350,6 +352,7 @@ const safeStorage = {
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
+state.shuffleStyle = safeStorage.get('cycles3d.shuffleStyle', true);
 
 // ------------------------------------------------------------------ three.js setup
 const view = $('view');
@@ -946,6 +949,28 @@ function styleHelpText() {
 }
 function randomSeed() { return 1 + Math.floor(Math.random() * 2_000_000_000); }
 
+// Shuffle: a random value for every Style menu, and every unlocked layer's lens
+// strategy, legs and palette back to Random. Workspace, lens scale, layer count
+// and the Look settings are left alone.
+function shuffleStyle() {
+    const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
+    state.style = {
+        depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS),
+        layout: pick(S.LAYOUTS), spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES),
+    };
+    for (let i = 0; i < MAX_LAYERS; i++) {
+        if (state.locked[i]) continue;
+        state.strategies[i] = null; state.legStrategies[i] = null; state.palettes[i] = null;
+        const card = $(`layerCard${i}`);
+        if (card) card.querySelectorAll('select').forEach(sel => { sel.value = ''; });
+    }
+    syncStyleControls();
+}
+function newSculpture() {
+    if (state.shuffleStyle) shuffleStyle();
+    generate(randomSeed());
+}
+
 function paletteChoices() {
     if (!state.samePalette) return state.palettes.slice();
     const p = state.palettes[0] || engine.PALETTE_ORDER[Math.floor(Math.random() * engine.PALETTE_ORDER.length)];
@@ -986,6 +1011,11 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     const firstTime = !sculpture;
     sculpture = s;
     analysis = P.checkSculpture(s);
+    if (s.style) {
+        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS };
+        for (const [k, o] of Object.entries(OPTS)) if (o[s.style[k]]) state.style[k] = s.style[k];
+        if ($('styleDepth')) syncStyleControls();
+    }
     state.seed = s.seed;
     if (pushHistory) {
         history.splice(historyIndex + 1);
@@ -1107,7 +1137,7 @@ let autoTimer = null;
 function setAuto(on) {
     state.auto = on;
     clearInterval(autoTimer);
-    if (on) autoTimer = setInterval(() => { if (!document.hidden) generate(randomSeed()); }, state.autoSecs * 1000);
+    if (on) autoTimer = setInterval(() => { if (!document.hidden) newSculpture(); }, state.autoSecs * 1000);
     $('btnAuto').textContent = `Auto: ${on ? 'on' : 'off'} (A)`;
     $('btnAuto').classList.toggle('on', on);
     $('autoBadge').classList.toggle('on', on);
@@ -1431,7 +1461,9 @@ function bind() {
     buildLayerCards();
     renderFrameColorInputs();
 
-    $('btnNew').onclick = () => generate(randomSeed());
+    $('btnNew').onclick = newSculpture;
+    $('shuffleStyle').checked = state.shuffleStyle;
+    $('shuffleStyle').onchange = (e) => { state.shuffleStyle = e.target.checked; safeStorage.set('cycles3d.shuffleStyle', state.shuffleStyle); };
     $('btnAuto').onclick = () => setAuto(!state.auto);
     $('btnFav').onclick = addFavorite;
     $('btnBack').onclick = () => stepHistory(-1);
@@ -1516,7 +1548,7 @@ function bind() {
         if (e.target.matches?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key.toLowerCase();
         if (k === 'r') { stillOn ? hideStill() : showStill(); return; }
-        if (k === ' ') { e.preventDefault(); generate(randomSeed()); }
+        if (k === ' ') { e.preventDefault(); newSculpture(); }
         else if (k === 'a') setAuto(!state.auto);
         else if (k === 'f') addFavorite();
         else if (k === 'arrowleft') stepHistory(-1);

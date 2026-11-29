@@ -188,31 +188,49 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const target = (OVERLAP_TARGETS[style.overlap] || OVERLAP_TARGETS.any).target;
     const ordered = (DEPTH_PLANS[style.depth] || DEPTH_PLANS.random).roles !== null;
     const n = target === null ? 1 : candidates;
-    let best = null;
-    // keep going past n (up to 8 more) while the best so far breaks a rule or its roles
-    for (let k = 0; k < n || ((best.failed || best.misordered) && k < n + 8); k++) {
+    const spread = SPREAD_MODES[style.spread];
+    const ws = engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square;
+
+    // 1. a candidate: lenses, layout / poles, rescue - cheap, scored on the front view
+    const build = (k) => {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
-        const spread = SPREAD_MODES[style.spread];
-        const ws = engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square;
         const given = baseOpts.anchors || (spread && spread.min ? spreadAnchors(seed, ws.width, ws.height, spread.min) : null);
-        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: layerOpts(style, lc, baseOpts.seed) });
         const lo = layerOpts(style, lc, baseOpts.seed);
+        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo });
         s.layers.forEach((L, i) => { if (lo[i] && lo[i].colors) L.colorsHint = lo[i].colors; });
         // a layout places its own lenses (and attaches anchors its own way, poles included)
         if (LAYOUTS[style.layout] && style.layout !== 'homebase') applyLayout(engine, s, style.layout, seed);
         else applyAnchorMode(engine, s, style.anchors, seed);
         rescueFailedLayers(engine, s, seed);
         s.layers.forEach(L => { delete L.colorsHint; });
-        // join parts held by a single anchor with bridges (a 1-anchor part rocks)
-        s.layers.forEach((L, i) => { if (L.rings.length) connectParts(L, s.anchors, s.groundY, seed + i * 977); });
-        s.layers.forEach(L => { if (L.rings.length && !checkLayer(L, s.anchors, s.groundY, PART_RULES).ok) { L.failed = true; L.reasons = checkLayer(L, s.anchors, s.groundY, PART_RULES).reasons; } });
-        // a layer that never passed the rules, or a sculpture that would tip over
-        const failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
         const misordered = ordered ? roleOrderViolations(s) : 0;
         const st = frontStats(s);
-        const score = (failed ? 10 : 0) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
-        if (!best || score < best.score) best = { s, st, score, k, failed, misordered };
-    }
+        const pre = s.layers.some(l => l.failed);
+        const score = (pre ? 10 : 0) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
+        return { s, st, score, k, seed, misordered };
+    };
+    // 2. only for the candidate we'd keep: join one-anchor parts with bridges
+    //    (the slow step), then the final rules and the tip check
+    const finish = (c) => {
+        const s = c.s;
+        s.layers.forEach((L, i) => { if (L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
+        s.layers.forEach(L => {
+            if (!L.rings.length || L.failed) return;
+            const chk = checkLayer(L, s.anchors, s.groundY, PART_RULES);
+            if (!chk.ok) { L.failed = true; L.reasons = chk.reasons; }
+        });
+        c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
+        return !c.failed && !c.misordered;
+    };
+
+    const pool = [];
+    for (let k = 0; k < n; k++) pool.push(build(k));
+    pool.sort((a, b) => a.score - b.score || a.k - b.k);
+    let best = pool.find(finish) || null;
+    // none of them works: keep trying new candidates (up to 8 more)
+    for (let k = n; !best && k < n + 8; k++) { const c = build(k); if (finish(c)) best = c; else pool.push(c); }
+    if (!best) best = pool[0];
+
     const s = best.s;
     applyLegMode(s, style.legs, baseOpts.seed);
     s.seed = baseOpts.seed;            // the seed you typed reproduces this pick
