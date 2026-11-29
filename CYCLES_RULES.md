@@ -1,0 +1,114 @@
+# Cycles - How the 2D Builder Solves (rulebook)
+
+Source: `cycles-250mm.html` (the homebase, live at sonar-ten.vercel.app). Line numbers refer to that file.
+Purpose: the reference the 3D visualizer must follow. Anything the 3D build does that isn't described here is a deviation.
+
+Coordinates: mm, origin at the workspace center, **y points down**, ground line at `y = +height/2` (125 mm on the 250 workspace).
+
+---
+
+## 1. Parts vocabulary
+
+| Part | Geometry | Notes |
+|---|---|---|
+| **Lens frame** | ring, outer radius `r`; outer wall `r-1.2 .. r` full depth; ledge `r-2.4 .. r-1.2` below the channel | frame depth 3.175, channel depth 1.5875 |
+| **Lens** | disc radius `r-1.2` sitting on the ledge | colored acrylic |
+| **Anchor** | disc Ø6.36 with a 2.8 mm square hole | same 3 positions in every layer; a square rod runs through all layers |
+| **Straight leg** | 1.2 mm bar, straight down to the ground | |
+| **Curved leg (U)** | two straight drops joined by a half-circle whose bottom sits on the ground | |
+| **Bridge** | U connecting two different lenses, bottom on the ground | |
+
+There are **no horizontal arms**. Every leg element is vertical or a U that bottoms out on the ground line.
+
+## 2. Anchors (`generate()`, l.1334)
+
+- 3 anchors per composition, chosen from 6 constellations: classic triangle, tight cluster, wide triangle, linear, asymmetric (two close + one far), right triangle. All are clamped inside the workspace.
+- Anchors are created **once** and shared by every layer (re-rolling lenses with N keeps the anchors).
+
+## 3. Lens placement: the core rule
+
+**Every lens is solved tangent to an anchor AND tangent to a second body** (another lens or another anchor).
+`solveTangentCircle(anchor, target, radius)` (l.3718) is the two-circle Apollonius solve: the new center sits at distance `anchor.r + r` from the anchor and `target.r + r` from the target, on a randomly chosen side. The first lens, when nothing else exists yet, is placed tangent to an anchor at a random angle.
+
+So in a tangent-solved layer every lens **touches an anchor directly**, and the layer is held by the anchors.
+
+Strategy-by-strategy (measured over 60 layers each; "anchor" = touches an anchor):
+
+| Strategy | How it places | Touches an anchor | Touches nothing |
+|---|---|---|---|
+| Dense Packing, Top-Heavy, Bottom-Heavy, Ring Formation, Triangulated Core, Void Triangle | `step()`: anchor + target tangent, weighted radius 10-100 mm | 100% | 0% |
+| Sparse Giant | anchor + target tangent, 50-90 mm | 100% | 0% |
+| Minimalist | anchor + target tangent, largest radius that fits (100 -> 30 mm) | 100% | 0% |
+| Micro Cluster (OG) | anchor + target tangent, 10-25 mm, stops after 2 misses | 100% | 0% |
+| Twins | anchor + target tangent, 2-3 repeated sizes | 100% | 0% |
+| Wave Flow | anchor + target tangent, wave-modulated 15-40 mm | 100% | 0% |
+| Apollonian | one lens at the anchor centroid (approximate, not truly tangent), then `step()` | 100%* | 0% |
+| Halo | giant lens: 50% tangent to an anchor, 50% near the center; swarm: anchor + target tangent 8-18 mm | 97% | 0% |
+| Micro Cluster | tangent to ONE random body (lens or anchor), 10-25 mm | 30% | 0% (chains back to an anchor) |
+| **Vogel Spiral** | golden-angle positions, **no tangency** | **0%** | **88%** |
+| **Force Physics** | repulsion simulation, **no tangency** | **0%** | **92%** |
+
+\* measured 100% because the follow-on `step()` lenses dominate; the centroid lens itself may not touch.
+
+**Vogel Spiral and Force Physics break the system**: their lenses are placed by pattern/simulation and rarely touch anything. They are the source of nearly all floating lenses.
+
+## 4. Validity (`isValid`, l.3780)
+
+- Inside the workspace: `|x| + r <= width/2`, `|y| + r <= height/2`.
+- Lens vs lens: may not overlap by more than **1 mm** (`dist >= r1 + r2 - 1`). Tangent lenses touch.
+- Lens vs anchor: may not overlap, except **tangency within 2 mm**. An anchor can never sit inside a lens.
+- Strategy constraints: Top-Heavy `y <= 0`; Bottom-Heavy `y >= 0`; Ring Formation center >= 50 mm from origin; Triangulated Core inside the anchor triangle; Void Triangle outside it.
+
+## 5. Legs (assigned after the lenses, `regenerateLegs()` l.881)
+
+Leg strategies set how many lenses get legs (`legDensity`), which types are allowed, and how many bridges:
+
+| Leg strategy | Density | Types | Bridges |
+|---|---|---|---|
+| Minimal Support | 35% | single, none, curved_lc, curved_cr | 1-3 |
+| Heavy Foundation | 100% | mostly double, some single | 0 |
+| Bridge Network | 20% | single, none | 2-4 |
+| Organic Flow | 60% | curved_lc, curved_cr, curved_lr, none | 0-2 |
+| Geometric Clean | 70% | single, double, left_only, right_only | 0 |
+| Asymmetric | 80% | left_only, right_only, none | 0-2 |
+| Balanced | 65% | all types | 1-4 |
+
+Note: the type itself is drawn by `assignLegType()` (l.641) from one fixed distribution - single 25%, double 20%, left 10%, right 10%, curved_lc 7%, curved_cr 7%, curved_lr 6%, curved_adjacent 10%, none 5%. The strategy's `legTypes` list is not actually used by that function; strategies differ by density and bridge count.
+
+Limits: **max 8 legs per layer** (`MAX_LEG_COUNT`; double/curved/bridge count as 2). At least 1 leg; if fewer than 3 lenses have a leg or bridge, single legs are added until 3 do. A lens with a bridge gets no other legs.
+About half of all lenses have no leg at all - they are held by tangency to an anchor/neighbor.
+
+### Where legs attach - always on the frame (draw, l.3930)
+
+`legOffset = 0.6`: the 1.2 mm leg is centered 0.6 mm inside the outer edge, so it lines up exactly with the frame's 1.2 mm outer wall. Legs never stop short of the frame and never stick out past it.
+
+| Type | Drops from | To |
+|---|---|---|
+| single | bottom center `(x, y + r - 0.6)` | ground |
+| double | left side `(x - (r-0.6), y)` and right side `(x + (r-0.6), y)` | ground |
+| left_only / right_only | one side at the lens's horizontal center line | ground |
+| curved_lc | left side + bottom center | U between them, bottom on the ground |
+| curved_cr | bottom center + right side | U, bottom on the ground |
+| curved_lr | left side + right side | wide U, bottom on the ground |
+| curved_adjacent | two drops 3 mm apart at the tangent point between two touching lenses | tiny U on the ground |
+
+A U is only drawn if its arc center is below the lens (`arcCenterY > y + r`); otherwise **nothing is drawn** for that lens, even though its legType says curved (this happens to a few large/low lenses).
+
+### Bridges (l.4296)
+
+A bridge joins attachment points `L`, `C` or `R` of two lenses (left side, bottom center, right side), each point not already used by a leg. Two drops go down to a U whose radius is half the horizontal distance between them and whose bottom sits on the ground. Not drawn if the U's center would be above either lens's bottom.
+
+## 6. What holds a layer together
+
+- Lenses fuse where they are tangent (1 mm overlap allowed); frames print with +0.1 mm overlap for the boolean union.
+- Each tangent-solved lens touches an anchor, so each lens hangs on a rod.
+- Legs and Us carry the weight to the ground; a leg that passes over an anchor or another frame fuses to it.
+- A layer can be up to 3 separate pieces (one per anchor cluster) - each still hangs on its rod.
+- Anchor discs are printed in **every** layer, whether or not a lens in that layer touches them (on average 1.9-3.0 of the 3 anchors are touched per layer).
+
+## 7. Open questions for the 3D build (not decided by the 2D code)
+
+1. An anchor disc that no lens in that layer touches prints as a loose disc on the rod. Is that acceptable (a spacer), or must every layer touch every anchor?
+2. Vogel Spiral and Force Physics: exclude from 3D, or snap their lenses to the tangent rule?
+3. Lenses whose curved leg can't be drawn silently lose their leg. Re-roll the leg, or leave as is (still held by tangency)?
+4. In 3 layers, must each layer reach the ground with its own legs (every layer stands), or can a layer hang only from the rods?
