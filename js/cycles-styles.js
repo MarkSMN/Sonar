@@ -206,6 +206,9 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         else applyAnchorMode(engine, s, style.anchors, seed);
         rescueFailedLayers(engine, s, seed);
         s.layers.forEach(L => { delete L.colorsHint; });
+        if (!COLOR_PLANS[style.color] || !COLOR_PLANS[style.color].layers) {
+            dealPalette(engine, s, pickPalette(engine, baseOpts.seed), seed, baseOpts.palettes || []);
+        }
         const misordered = ordered ? roleOrderViolations(s) : 0;
         const st = frontStats(s);
         const pre = s.layers.some(l => l.failed);
@@ -254,6 +257,33 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
 }
 
 /**
+ * Mark's palette rule (2026-11-29): a palette belongs to the whole sculpture.
+ * All three frames use the same palette, and inside each frame the lenses mix
+ * its colors (dealt round-robin in lens order, as in the 2D builder; the
+ * starting color shifts per frame so the frames aren't copies). A Warm Triad
+ * piece has yellow, orange and red in every frame; a monochrome piece is one
+ * color throughout; Full Range: anything goes. Layers with a palette picked on
+ * their card keep it.
+ */
+export function dealPalette(engine, s, key, n, picked = []) {
+    let a = (n ^ 0x165667B1) >>> 0;
+    const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    s.layers.forEach((layer, i) => {
+        const k = picked[i] || key;
+        const colors = engine.COLOR_PALETTES[k].colors;
+        const offset = Math.floor(r() * colors.length);
+        layer.rings.forEach((ring, j) => { ring.color = colors[(j + offset) % colors.length]; });
+        layer.palette = k;
+    });
+    s.palette = key;
+}
+export function pickPalette(engine, n) {
+    let a = (n ^ 0x7A3C9E21) >>> 0;
+    a = Math.imul(a ^ (a >>> 16), 0x45D9F3B) >>> 0;
+    return engine.PALETTE_ORDER[a % engine.PALETTE_ORDER.length];
+}
+
+/**
  * Recolor a sculpture without touching its shape (the homebase's P key): pick a
  * color plan, or a palette per layer, and deal the colors round-robin in lens
  * order - the 2D rule: lens i gets colors[i % n]. Deterministic from `n`.
@@ -262,22 +292,21 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
 export function recolorSculpture(engine, s, n, opts = {}) {
     let a = (n ^ 0x2F6B9A1D) >>> 0;
     const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const plans = Object.keys(COLOR_PLANS);
-    const plan = plans[Math.floor(r() * plans.length)];
+    // mostly Mark's palettes (one per sculpture); sometimes a 3D color plan
+    const plans = Object.keys(COLOR_PLANS).filter(k => k !== 'palette');
+    const plan = r() < 0.7 ? 'palette' : plans[Math.floor(r() * plans.length)];
     const L = s.layers.length;
     const planColors = COLOR_PLANS[plan].layers ? COLOR_PLANS[plan].layers.slice(COLOR_PLANS[plan].layers.length - L) : null;
-    const pal = () => engine.PALETTE_ORDER[Math.floor(r() * engine.PALETTE_ORDER.length)];
-    const shared = pal();
+    const shared = engine.PALETTE_ORDER[Math.floor(r() * engine.PALETTE_ORDER.length)];   // one palette for the sculpture
     s.layers.forEach((layer, i) => {
-        const offset = Math.floor(r() * 6);
         if ((opts.locked || [])[i]) return;
-        let colors, name;
-        if (opts.palettes && opts.palettes[i]) { name = opts.palettes[i]; colors = engine.COLOR_PALETTES[name].colors; }
-        else if (planColors) { colors = planColors[i]; name = `${COLOR_PLANS[plan].name} · layer ${i + 1}`; }
-        else { name = opts.samePalette ? shared : pal(); colors = engine.COLOR_PALETTES[name].colors; }
+        const name = (opts.palettes && opts.palettes[i]) || (planColors ? null : shared);
+        const colors = name ? engine.COLOR_PALETTES[name].colors : planColors[i];
+        const offset = Math.floor(r() * colors.length);
         layer.rings.forEach((ring, k) => { ring.color = colors[(k + offset) % colors.length]; });
-        layer.palette = name;
+        layer.palette = name || `${COLOR_PLANS[plan].name} · layer ${i + 1}`;
     });
+    s.palette = planColors ? null : shared;
     s.recolor = n;
     s.recolorPlan = plan;          // s.style keeps the settings that made the shape (links reproduce it)
     s.front = frontStats(s);
