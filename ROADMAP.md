@@ -7,10 +7,11 @@ Ideas Mark wants to implement, in rough order. Every item keeps the physical rul
 - Style plans: depth roles (Field + accents, Window, Telescope) and color plans (Print plates, Greens, ...).
 - Studio look modeled on the backlit photo setup; plexi floor reflection.
 - Phase 1, legs: balance model, Classic / Lean / Minimal pruning, footprint map (rule 15).
+- Anchors on poles: hanging lenses whose own leg drops through an anchor; Anchors menu Classic / Mixed / Poles (rule 16). Still to do: placing an anchor onto an existing leg of a classic layer.
 
 ## Next
 
-### Anchors on poles: a leg runs through the anchor (Mark's hand-edit move from the 2D)
+### Anchors on poles (first version done, rule 16): a leg runs through the anchor
 Seen in Mark's 2D edits (2026-11-29): an anchor attached only because a leg runs through it.
 - **Hanging lens:** a lens placed above an anchor so that its own leg drops through the anchor
   to the floor. The lens touches nothing else; that one leg holds the lens and attaches the anchor.
@@ -22,8 +23,8 @@ Seen in Mark's 2D edits (2026-11-29): an anchor attached only because a leg runs
   different heights: one vertical line through the depth.
 - This also fixes the "super cluster": a layer no longer has to ring every anchor with lenses.
 
-### Spread anchors
-Today the farthest-apart anchors are typically 83 mm apart in a 250 mm space. Add wider anchor
+### Spread anchors (next: pairs with poles)
+Today the farthest-apart anchors are typically 83 mm apart in a 250 mm space, so even pole layers gather over one region. Add wider anchor
 triangles (150-200 mm), so groups get room and negative space.
 
 ### New 3D-native lens strategies

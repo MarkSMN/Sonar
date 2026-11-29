@@ -134,10 +134,10 @@ function main() {
 
 const e = createCyclesEngine();
 const N = +process.argv[2] || 300;
-// --styles: rotate through every depth plan x color plan x overlap target x leg mode
+// --styles: rotate through every depth plan x color plan x overlap target x leg mode x anchor mode
 const STYLED = process.argv.includes('--styles');
 const combos = [];
-for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(S.COLOR_PLANS)) for (const overlap of Object.keys(S.OVERLAP_TARGETS)) for (const legs of Object.keys(S.LEG_MODES)) combos.push({ depth, color, overlap, legs });
+for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(S.COLOR_PLANS)) for (const overlap of Object.keys(S.OVERLAP_TARGETS)) for (const legs of Object.keys(S.LEG_MODES)) for (const anchors of Object.keys(S.ANCHOR_MODES)) combos.push({ depth, color, overlap, legs, anchors });
 let layers = 0, bad = 0, mismatch = 0, nearTouch = 0, sculptures3 = 0, tipping = 0, balMismatch = 0, worstDiff = 0; const probs = {}; const badSeeds = [];
 const t0 = Date.now();
 for (let k = 1; k <= N; k++) {

@@ -2240,6 +2240,26 @@ export function createCyclesEngine(options = {}) {
         WORKSPACES,
 
         /**
+         * Legs, curved legs and bridges for lenses placed elsewhere (e.g. the pole
+         * layers in js/cycles-poles.js), using the homebase's own leg logic and the
+         * same rule fixes. o: { rings:[{x,y,radius,color}], anchors, workspace,
+         * legStrategy (index), seed, maxLegs=8, index }. Returns a layer snapshot.
+         */
+        legsForLayer(o) {
+            currentWorkspace = WORKSPACES[o.workspace] ? o.workspace : 'square';
+            BOUNDARY_WIDTH = WORKSPACES[currentWorkspace].width;
+            BOUNDARY_HEIGHT = WORKSPACES[currentWorkspace].height;
+            anchors = __clone(o.anchors);
+            rings = o.rings.map(r => ({ x: r.x, y: r.y, radius: r.radius, color: r.color, legType: 'none', adjacentRingIndex: -1 }));
+            currentLegStrategy = Math.max(0, Math.min(LEG_STRATEGIES.length - 1, o.legStrategy | 0));
+            MAX_LEG_COUNT = o.maxLegs || 8;
+            __seedRng = __mulberry32((o.seed >>> 0) || 1);
+            bridges = [];
+            __relegLayer();
+            return __snapshotLayer(o.index || 0);
+        },
+
+        /**
          * Generate a sculpture: `layerCount` layers sharing one anchor constellation.
          * opts: {
          *   seed, layerCount=3, workspace='square', lensScale=1,

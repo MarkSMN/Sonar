@@ -9,7 +9,8 @@
 
 import { sculptureBalance } from './cycles-parts.js';
 import { pruneLegs, LEG_MODES } from './cycles-structure.js';
-export { LEG_MODES };
+import { applyAnchorMode, ANCHOR_MODES } from './cycles-poles.js';
+export { LEG_MODES, ANCHOR_MODES };
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
@@ -166,6 +167,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     for (let k = 0; k < n || ((best.failed || best.misordered) && k < n + 8); k++) {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
         const s = engine.generateSculpture({ ...baseOpts, seed, layerOpts: layerOpts(style, lc, baseOpts.seed) });
+        applyAnchorMode(engine, s, style.anchors, seed);
         // a layer that never passed the rules, or a sculpture that would tip over
         const failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0);
         const misordered = ordered ? roleOrderViolations(s) : 0;

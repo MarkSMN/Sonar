@@ -289,6 +289,7 @@ export function sculptureToJSON(s, settings = {}) {
         layerGap: settings.layerGap ?? DIMS.layerGap,
         ...(s.style ? { style: s.style, frontView: s.front } : {}),
         ...(s.legs ? { legs: s.legs, prune: s.prune } : {}),
+        ...(s.anchorMode ? { anchorMode: s.anchorMode } : {}),
         balance: (() => { const b = sculptureBalance(s); return { tipMarginMm: +b.margin.toFixed(2), centerOfGravity: b.com, feet: b.feet.length }; })(),
         dimensions: DIMS,
         anchors: anchorsOf(s),
@@ -298,6 +299,7 @@ export function sculptureToJSON(s, settings = {}) {
             legStrategy: l.legStrategy,
             palette: l.palette,
             ...(l.role ? { role: l.role, lensScale: l.lensScale } : {}),
+            ...(l.poles ? { poles: l.poles } : {}),
             lensSeed: l.lensSeed,
             legSeed: l.legSeed,
             frames: framesOf(l),
@@ -334,6 +336,7 @@ export function sculptureFromJSON(data) {
             legStrategy: l.legStrategy || '',
             palette: l.palette || '',
             ...(l.role ? { role: l.role, lensScale: l.lensScale } : {}),
+            ...(l.poles ? { poles: l.poles } : {}),
             lensSeed: l.lensSeed, legSeed: l.legSeed,
             rings: (l.frames || []).map(toRing),
             // homebase single-layer files keep bridges at the top level
