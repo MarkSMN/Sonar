@@ -930,12 +930,13 @@ function frameCamera(mode = 'angle') {
     if (camera.fov !== 32) { camera.fov = 32; camera.updateProjectionMatrix(); }
     const n = sculpture.layers.length;
     const depth = (n - 1) * layerPitch() * state.explode;
-    const target = new THREE.Vector3(0, 0, -depth / 2);
-    const size = Math.max(sculpture.width, sculpture.height);
+    // aim at the middle of a 250 mm square standing on the floor (the same for every workspace)
+    const target = new THREE.Vector3(0, -P.floorY(sculpture.groundY) + FRAME_MM / 2, -depth / 2);
+    const size = FRAME_MM;                                   // same distance for every piece and workspace
     const dist = size * 2.25 + depth * 0.6;
     controls.target.copy(target);
-    if (mode === 'front') camera.position.set(0, 0, dist).add(new THREE.Vector3(0, 0, target.z));
-    else camera.position.set(dist * 0.42, dist * 0.2, target.z + dist * 0.9);
+    if (mode === 'front') camera.position.set(0, target.y, target.z + dist);
+    else camera.position.set(dist * 0.42, target.y + dist * 0.2, target.z + dist * 0.9);
     controls.update();
     key.target.position.copy(target);
 }
@@ -1474,21 +1475,20 @@ const STUDIO = {
     floorFar: [233, 237, 248], floorNear: [182, 186, 195],
 };
 
+const FRAME_MM = 250;      // the largest workspace: every view frames this much, whatever the piece
 function studioCamera(s, aspect = STUDIO.width / STUDIO.height) {
     const t = Math.tan(THREE.MathUtils.degToRad(STUDIO.fov / 2));
     const pitch = Math.atan((STUDIO.horizonFrac - 0.5) * 2 * t);           // camera tilts up
     const gBelow = Math.atan((STUDIO.groundFrac - 0.5) * 2 * t) - pitch;  // ground contact below level
     const tAbove = Math.atan((0.5 - STUDIO.topFrac) * 2 * t) + pitch;     // top above level
-    let minY = Infinity, minX = Infinity, maxX = -Infinity;
-    s.layers.forEach(l => l.rings.forEach(r => {
-        minY = Math.min(minY, r.y - r.radius);
-        minX = Math.min(minX, r.x - r.radius); maxX = Math.max(maxX, r.x + r.radius);
-    }));
-    const h = P.floorY(s.groundY) - (isFinite(minY) ? minY : -s.height / 2);
+    // One fixed frame for every piece (Mark, 2026-11-29): a 250 mm square standing
+    // on the floor, centered, so a small or low piece looks small and off-center
+    // pieces sit off-center - scale reads the same across sheets and renders.
+    const h = FRAME_MM;
     const a = Math.tan(gBelow), b = Math.tan(tAbove);
     const dist = h / (a + b);
     const camH = a * dist;                                   // above the floor
-    const cx = isFinite(minX) ? (minX + maxX) / 2 : 0;
+    const cx = 0;
     const midZ = layerZ(s.layers.length - 1) / 2;
     const cam = new THREE.PerspectiveCamera(STUDIO.fov, aspect, 10, 2_000_000);
     cam.position.set(cx, -P.floorY(s.groundY) + camH, midZ + dist);
