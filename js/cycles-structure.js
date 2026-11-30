@@ -15,6 +15,7 @@ export const LEG_MODES = {
     classic: { name: 'Classic (every part on its own legs)', margin: null },
     lean:    { name: 'Lean (prune, 12 mm tip margin)', margin: 12 },
     minimal: { name: 'Minimal (just enough to stand, 4 mm margin)', margin: 4 },
+    centipede: { name: 'Centipede (only straight legs, on 75-100% of lenses)', margin: null, straight: true },
 };
 
 function rng(seed) {
@@ -170,4 +171,42 @@ export function connectParts(L, anchors, groundY, seed, maxBridges = 4) {
     }
     if (added) L.connectingBridges = (L.connectingBridges || 0) + added;
     return added;
+}
+
+/**
+ * Centipede legs (Mark, 2026-11-29: "only straight legs ... on 75%-100% of the
+ * frames, centipede like"). Every leg in the layer is straight (single, double,
+ * left or right), no curved legs and no bridges, and 75-100% of its lenses get
+ * legs. Legs that cross a lens below are cut there (rule 12), so long legs thread
+ * through the piece. Tries assignments until the layer passes every rule;
+ * returns false (layer unchanged) if none does.
+ */
+const STRAIGHT = ['single', 'single', 'double', 'double', 'left_only', 'right_only'];
+const OUTER = 10;     // mm: a lens this close to the layer's outer edge counts as outermost
+export function centipedeLayer(L, anchors, groundY, seed) {
+    const n = L.rings.length;
+    if (!n) return false;
+    const r = rng(seed ^ 0x1F123BB5);
+    const keep = { rings: L.rings.map(q => [q.legType, q.adjacentRingIndex]), bridges: L.bridges };
+    const left = Math.min(...L.rings.map(q => q.x - q.radius)), right = Math.max(...L.rings.map(q => q.x + q.radius));
+    for (let t = 0; t < 60; t++) {
+        const want = Math.min(n, Math.max(1, Math.ceil((0.75 + r() * 0.25) * n - 1e-9)));
+        const order = L.rings.map((_, i) => i).sort(() => r() - 0.5);
+        const legged = new Set(order.slice(0, want));
+        L.rings.forEach((q, i) => { q.adjacentRingIndex = -1; q.legType = legged.has(i) ? STRAIGHT[Math.floor(r() * STRAIGHT.length)] : 'none'; });
+        // no leg on the outside edge of the outermost lenses (Mark: it boxes the piece
+        // in) - their legs step in to the center or the inside edge
+        L.rings.forEach(q => {
+            const outL = q.x - q.radius <= left + OUTER, outR = q.x + q.radius >= right - OUTER;
+            if (!outL && !outR) return;
+            if (q.legType === 'double' || (outL && q.legType === 'left_only') || (outR && q.legType === 'right_only')) {
+                q.legType = outL && outR ? 'single' : r() < 0.5 ? 'single' : outL ? 'right_only' : 'left_only';
+            }
+        });
+        L.bridges = [];
+        if (P.checkLayer(L, anchors, groundY, P.PART_RULES).ok) { L.centipede = +(want / n).toFixed(2); return true; }
+    }
+    L.rings.forEach((q, i) => { [q.legType, q.adjacentRingIndex] = keep.rings[i]; });
+    L.bridges = keep.bridges;
+    return false;
 }

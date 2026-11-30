@@ -140,6 +140,8 @@
             <button id="btnStudioPNG" title="1536 x 1920 portrait, framed like the C4D renders">Studio PNG 4:5 ↓</button>
             <button id="btnRecolor" title="P - same composition, a new palette (the 2D builder's P key)">Recolor (P)</button>
             <button id="btnSheet" title="G - 12 new sculptures at once; click one to open it">Contact sheet (G)</button>
+            <button id="btnColorways" title="C - this piece in 12 colorways (same shape); for choosing an edition's colors">Colorways (C)</button>
+            <button id="btnNeighbors" title="N - 12 close relatives of this piece: same anchors and style, one or two frames kept">Neighbors (N)</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -330,7 +332,7 @@
     <div class="section">
         <div class="section-title">Keys</div>
         <div class="help">
-            <b>Space</b> new · <b>G</b> contact sheet · <b>P</b> recolor (same shape) · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
+            <b>Space</b> new · <b>G</b> contact sheet · <b>C</b> colorways · <b>N</b> neighbors · <b>P</b> recolor (same shape) · <b>A</b> auto-randomize · <b>F</b> favorite · <b>← →</b> history<br>
             <b>1 2 3</b> lock layer · <b>E</b> explode ·  <b>R</b> rendered view · <b>T</b> turntable · <b>H</b> highlight structure · <b>V</b> rendered front view · <b>S</b> save bundle
         </div>
     </div>
@@ -1020,7 +1022,8 @@ function styleHelpText() {
     if (state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
     if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
     if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
-    if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
+    if (state.style.legs === 'centipede') lines.push(`<b>Centipede:</b> only straight legs (single, double, left or right), on 75-100% of the lenses - no curved legs, no bridges. The outermost lenses never get a leg on their outside edge (no boxy outline); their legs step in. Long legs run through the lenses below them. Layouts that need bridges to join their clusters (Drift, Constellation, Orbit, Mix) often can't do this; then the homebase strategies are used, with Centipede kept.`);
+    else if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
     return lines.join('<br>') || 'Random: every layer is generated on its own.';
 }
 function randomSeed() { return 1 + Math.floor(Math.random() * 2_000_000_000); }
@@ -1095,10 +1098,10 @@ async function openSheet(title, make) {
         await new Promise(r => setTimeout(r, 0));                   // let each thumbnail paint as it lands
         if (run !== sheetRun) return;                                // a newer sheet replaced this one
         const s = make(i);
-        if (!s) { grid.children[i].innerHTML = '<span class="wait">no valid child</span>'; continue; }
+        if (!s) { grid.children[i].innerHTML = '<span class="wait">none found - try Another sheet</span>'; continue; }
         sheetItems[i] = s;
         const st = s.style || {};
-        const lbl = s.parents ? `child of ${s.parents.join(' × ')}${s.keptFrame ? ` · keeps frame ${s.keptFrame}` : ''}` : `${st.layout || 'homebase'} · ${st.legs || 'classic'}`;
+        const lbl = s.sheetLabel ? s.sheetLabel : s.parents ? `child of ${s.parents.join(' × ')}${s.keptFrame ? ` · keeps frame ${s.keptFrame}` : ''}` : `${st.layout || 'homebase'} · ${st.legs || 'classic'}`;
         grid.children[i].innerHTML = `<img src="${thumbOf(s, w, h)}" alt=""><span class="lbl">${s.seed} · ${lbl}</span><button class="star" data-star="${i}" title="save to favorites">☆</button>`;
     }
     if (stillOn) showStill();
@@ -1116,6 +1119,43 @@ function breedSheet() {
     const A = P.sculptureFromJSON(favs[0].json);
     const B = favs[1] ? P.sculptureFromJSON(favs[1].json) : sculpture;
     openSheet(`Offspring of ${A.seed} × ${B.seed}`, () => Br.breed(engine, A, B, randomSeed(), genOpts(0)));
+}
+// Colorways: the piece on screen in 12 colorways, same shape. Cell 1 is as it is;
+// the others are recolors (the P key's rules), each with a palette not used yet.
+function colorwaySheet() {
+    if (!sculpture) return;
+    const base = JSON.parse(JSON.stringify(sculpture));
+    const nameOf = (s) => s.palette ? ((engine.COLOR_PALETTES[s.palette] || {}).name || s.palette) : (S.COLOR_PLANS[s.recolorPlan] || {}).name || 'recolor';
+    let seen;
+    openSheet(`Colorways of ${base.seed}: same shape, 12 colorings`, (i) => {
+        if (i === 0) {
+            seen = new Set([base.palette || base.recolorPlan || '']);
+            const s = JSON.parse(JSON.stringify(base));
+            s.sheetLabel = `as is · ${nameOf(s)}`;
+            return s;
+        }
+        let s = null;
+        for (let t = 0; t < 40; t++) {
+            const c = JSON.parse(JSON.stringify(base));
+            S.recolorSculpture(engine, c, randomSeed(), { palettes: state.palettes, locked: state.locked, samePalette: state.samePalette });
+            const key = c.palette || c.recolorPlan;
+            s = c;
+            if (!seen.has(key)) { seen.add(key); break; }
+        }
+        s.sheetLabel = nameOf(s);
+        return s;
+    });
+}
+// Neighbors: 12 close relatives of the piece on screen (js/cycles-breed.js neighbor()).
+function neighborSheet() {
+    if (!sculpture) return;
+    const A = JSON.parse(JSON.stringify(sculpture));
+    if (!A.style) A.style = { ...state.style };
+    openSheet(`Neighbors of ${A.seed}: same anchors and style, one or two frames kept`, () => {
+        const s = Br.neighbor(engine, A, randomSeed(), genOpts(0));
+        if (s) s.sheetLabel = `keeps frame ${s.keptFrames.join('+')}${s.changed ? ' · ' + s.changed : ''}`;
+        return s;
+    });
 }
 function newSculpture() {
     if (state.shuffleStyle) shuffleStyle();
@@ -1271,7 +1311,9 @@ function updateInfo() {
         (analysis.ok ? 'structure ✓ every rule' : `<span style="color:#d33">structure ⚠ ${analysis.zone ? analysis.zone + ' in the keep-out zone' : 'see layer cards'}</span>`) +
         ` · gap ${state.layerGap.toFixed(2)}mm · rod ${((sculpture.layers.length - 1) * layerPitch() + D.frameHeight).toFixed(1)}mm`;
     drawFootprint();
-    if (sculpture.styleFallback) $('styleHelp').innerHTML = `<b style="color:#d33">No valid sculpture with this style for seed ${sculpture.seed}</b> after 32 tries - showing the plain version${sculpture.style && sculpture.style.zone && sculpture.style.zone !== 'none' ? ' (keep-out zone kept)' : ''}. Press Space for another.`;
+    if (sculpture.styleFallback) $('styleHelp').innerHTML = `<b style="color:#d33">No valid sculpture with this style for seed ${sculpture.seed}</b> after 32 tries - showing the plain version${(() => { const st = sculpture.style || {}, k = [];
+        if (st.zone && st.zone !== 'none') k.push('keep-out zone'); if (st.statement && st.statement !== 'none') k.push('statement lens'); if (st.legs === 'centipede') k.push('Centipede legs');
+        return k.length ? ` (${k.join(', ')} kept)` : ''; })()}. Press Space for another.`;
     const f = sculpture.front;
     if (f) $('frontInfo').innerHTML = `Front view: ${Math.round(f.coverage * 100)}% of the area is colored · ${Math.round(f.overlap * 100)}% of that is overlap · ${f.mixes} color mixes`;
     drawZoneView();
@@ -1724,6 +1766,8 @@ function bind() {
     $('btnNew').onclick = newSculpture;
     $('btnRecolor').onclick = () => recolor();
     $('btnSheet').onclick = freshSheet;
+    $('btnColorways').onclick = colorwaySheet;
+    $('btnNeighbors').onclick = neighborSheet;
     $('btnBreed').onclick = breedSheet;
     $('sheetClose').onclick = closeSheet;
     $('sheetAgain').onclick = () => sheetMake && openSheet(sheetMake.title, sheetMake.make);
@@ -1836,6 +1880,8 @@ function bind() {
         if (k === 'r') { stillOn ? hideStill() : showStill(); return; }
         if (k === 'escape' && $('sheet').classList.contains('on')) { closeSheet(); return; }
         if (k === 'g') { e.preventDefault(); freshSheet(); return; }
+        if (k === 'c') { e.preventDefault(); colorwaySheet(); return; }
+        if (k === 'n') { e.preventDefault(); neighborSheet(); return; }
         if (k === ' ') { e.preventDefault(); newSculpture(); }
         else if (k === 'p') { e.preventDefault(); recolor(); }
         else if (k === 'a') setAuto(!state.auto);

@@ -8,7 +8,7 @@
 // normal structure rules (accept), so every result is printable.
 
 import { sculptureBalance } from './cycles-parts.js';
-import { pruneLegs, connectParts, LEG_MODES } from './cycles-structure.js';
+import { pruneLegs, connectParts, centipedeLayer, LEG_MODES } from './cycles-structure.js';
 import { checkLayer, PART_RULES } from './cycles-parts.js';
 import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
 import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
@@ -163,7 +163,7 @@ export function frontStats(s, res = 1.5) {
 
 /** Prune legs for a leg mode (3+ layers only). `frozen` = layer indexes to leave alone. */
 export function applyLegMode(s, mode, seed, frozen = []) {
-    if (!LEG_MODES[mode] || mode === 'classic' || s.layers.length < 3) return s;
+    if (!LEG_MODES[mode] || mode === 'classic' || !LEG_MODES[mode].margin || s.layers.length < 3) return s;
     s.legs = mode;
     s.prune = pruneLegs(s, { margin: LEG_MODES[mode].margin, seed, frozen });
     return s;
@@ -199,6 +199,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const inZone = zone ? (c) => zoneHits(zone, c) : null;
     // statement lens: one big lens in one layer / every layer (js/cycles-statement.js)
     const wantStatement = STATEMENT_MODES[style.statement] && style.statement !== 'none' && !STATEMENT_SKIPS.includes(style.layout);
+    const centipede = !!(LEG_MODES[style.legs] && LEG_MODES[style.legs].straight);
     const accept0 = baseOpts.accept || ((l) => ({ ok: l.rings.length > 0, reasons: l.rings.length ? [] : ['empty'] }));
     const accept = !zone ? baseOpts.accept : (l, a, g) => {
         const v = accept0(l, a, g);
@@ -226,6 +227,8 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         else applyAnchorMode(engine, s, style.anchors, seed);
         if (wantStatement) applyStatement(engine, s, style.statement, seed, { layout: style.layout, ordered });
         rescueFailedLayers(engine, s, seed);
+        // Centipede: straight legs only, on 75-100% of the lenses (no curves, no bridges)
+        if (centipede) s.layers.forEach((L, i) => { if (L.rings.length && !L.failed && !centipedeLayer(L, s.anchors, s.groundY, seed + i * 7907)) { L.failed = true; L.reasons = ['no straight-leg (Centipede) layout passes']; } });
         s.layers.forEach(L => { delete L.colorsHint; });
         if (!COLOR_PLANS[style.color] || !COLOR_PLANS[style.color].layers) {
             dealPalette(engine, s, pickPalette(engine, baseOpts.seed), seed, baseOpts.palettes || []);
@@ -241,9 +244,10 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     //    (the slow step), then the final rules and the tip check
     const finish = (c) => {
         const s = c.s;
-        s.layers.forEach((L, i) => { if (L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
+        // (Centipede has no bridges: its layers already hold together, or failed)
+        if (!centipede) s.layers.forEach((L, i) => { if (L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
         // suspended lenses go in last, once every layer already holds together
-        if (!s.layers.some(l => l.failed)) suspendLenses(s, style.suspend, c.seed,
+        if (!s.layers.some(l => l.failed) && !centipede) suspendLenses(s, style.suspend, c.seed,
             style.layout === 'simple' || style.layout === 'hub' ? { minRadius: 28 * (s.width / 250) } : {});
         s.layers.forEach(L => {
             if (!L.rings.length || L.failed) return;
@@ -265,9 +269,9 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         // never ship a sculpture that breaks a rule: plain generation for this seed
         // (a keep-out zone and statement lens are kept for one more try: plain generation with them)
         const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none' };
-        const plainZone = { ...plain, zone: style.zone || 'none', statement: wantStatement ? style.statement : 'none' };
+        const plainZone = { ...plain, zone: style.zone || 'none', statement: wantStatement ? style.statement : 'none', legs: centipede ? style.legs : 'classic' };
         const same = (a, b) => JSON.stringify({ ...a, lensScale: undefined }) === JSON.stringify({ ...b, lensScale: undefined });
-        if ((zone || wantStatement) && !same(style, plainZone)) {
+        if ((zone || wantStatement || centipede) && !same(style, plainZone)) {
             const s = generateStyled(engine, baseOpts, plainZone, candidates);
             if (!s.styleFallback) { s.styleFallback = { ...style }; return s; }
         }

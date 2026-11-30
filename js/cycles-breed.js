@@ -92,3 +92,52 @@ export function breed(engine, A, B, seed, base = {}) {
     }
     return null;
 }
+
+/**
+ * A close relative of A (the Neighbors sheet, Mark 2026-11-29): same anchors and
+ * Style (half the time one setting is changed), with one or two of A's frames
+ * kept exactly - the others are new. Same palette as A. Passes every rule, or null.
+ */
+export function neighbor(engine, A, seed, base = {}) {
+    for (let t = 0; t < 10; t++) {
+        const r = rng((seed + t * 0x85EBCA6B) >>> 0);
+        const style = { ...DEFAULTS, ...(A.style || {}) };
+        let changed = null;
+        if (r() < 0.5) {
+            const genes = Object.keys(GENES);
+            const g = genes[Math.floor(r() * genes.length)];
+            const opts = Object.keys(GENES[g]());
+            const v = opts[Math.floor(r() * opts.length)];
+            if (v !== style[g]) { style[g] = v; changed = `${g} → ${v}`; }
+        }
+        const s = S.generateStyled(engine, {
+            ...base, seed: 1 + Math.floor(r() * 2_000_000_000), layerCount: A.layers.length, workspace: A.workspace,
+            anchors: A.anchors.map(a => ({ ...a })),
+            ...(A.zone && A.style && A.style.zone === style.zone ? { zone: JSON.parse(JSON.stringify(A.zone)) } : {}),
+        }, { ...style, lensScale: base.lensScale || A.lensScale || 1 });
+        if (!P.checkSculpture(s).ok) continue;
+        const pal = paletteOf(engine, A);
+        if (pal) S.dealPalette(engine, s, pal, seed);
+        // keep two of A's frames when they fit, else one (the family resemblance)
+        const order = s.layers.map((_, i) => i).sort(() => r() - 0.5);
+        let kept = [];
+        for (const want of (r() < 0.6 ? [2, 1] : [1])) {
+            for (let k = 0; k < order.length && kept.length < want; k++) {
+                const i = order[k];
+                if (kept.includes(i)) continue;
+                const before = s.layers[i];
+                s.layers[i] = JSON.parse(JSON.stringify(A.layers[i]));
+                if (P.checkSculpture(s).ok) kept.push(i); else s.layers[i] = before;
+            }
+            if (kept.length >= want) break;
+        }
+        if (!kept.length) continue;
+        s.front = S.frontStats(s);
+        s.style = style;
+        s.neighborOf = A.seed;
+        s.keptFrames = kept.map(i => i + 1).sort();
+        s.changed = changed;
+        return s;
+    }
+    return null;
+}
