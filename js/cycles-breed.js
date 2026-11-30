@@ -63,8 +63,7 @@ export function breed(engine, A, B, seed, base = {}) {
         const zoneFrom = [A, B].find(p => p.zone && p.style && p.style.zone === style.zone);
         const s = S.generateStyled(engine, {
             ...base, seed: childSeed, layerCount: donor.layers.length, workspace: donor.workspace,
-            // (Grounded needs its own low anchors unless the donor was Grounded too)
-            ...(style.layout === 'grounded' && (donor.style || {}).layout !== 'grounded' ? {} : { anchors: donor.anchors.map(a => ({ ...a })) }),
+            anchors: donor.anchors.map(a => ({ ...a })),
             ...(zoneFrom ? { zone: JSON.parse(JSON.stringify(zoneFrom.zone)) } : {}),
         }, { ...style, lensScale: base.lensScale || 1 });
         if (!P.checkSculpture(s).ok) continue;

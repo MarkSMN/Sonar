@@ -11,7 +11,7 @@ import { sculptureBalance } from './cycles-parts.js';
 import { pruneLegs, connectParts, LEG_MODES } from './cycles-structure.js';
 import { checkLayer, PART_RULES } from './cycles-parts.js';
 import { applyAnchorMode, rescueFailedLayers, ANCHOR_MODES } from './cycles-poles.js';
-import { applyLayout, hubAnchors, groundedAnchors, LAYOUTS } from './cycles-layouts.js';
+import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
 import { suspendLenses, SUSPEND_MODES } from './cycles-suspend.js';
 import { ZONE_MODES, makeZone, zoneHits, zoneViolations } from './cycles-zones.js';
 import { STATEMENT_MODES, STATEMENT_SKIPS, applyStatement, statementLayers, statementCount } from './cycles-statement.js';
@@ -195,7 +195,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     const ws = engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square;
     // keep-out zone: one per sculpture (same in every layer and every candidate)
     const zone = ZONE_MODES[style.zone] && style.zone !== 'none'
-        ? (baseOpts.zone || makeZone(style.zone, baseOpts.seed, ws.width, ws.height, { high: style.layout === 'grounded' })) : null;
+        ? (baseOpts.zone || makeZone(style.zone, baseOpts.seed, ws.width, ws.height)) : null;
     const inZone = zone ? (c) => zoneHits(zone, c) : null;
     // statement lens: one big lens in one layer / every layer (js/cycles-statement.js)
     const wantStatement = STATEMENT_MODES[style.statement] && style.statement !== 'none' && !STATEMENT_SKIPS.includes(style.layout);
@@ -215,7 +215,6 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
         const given = clearAnchors(() => baseOpts.anchors)
             || (style.layout === 'hub' ? clearAnchors(t => hubAnchors(t ? hash32(seed, 7000 + t) : seed, ws.width, ws.height)) : null)       // anchors on one circle
-            || (style.layout === 'grounded' ? clearAnchors(t => groundedAnchors(t ? hash32(seed, 8000 + t) : seed, ws.width, ws.height)) : null)   // anchors low
             || (spread && spread.min ? clearAnchors(t => spreadAnchors(t ? hash32(seed, 9000 + t) : seed, ws.width, ws.height, spread.min)) : null);
         // retries past the first round vary every choice (e.g. Telescope's strategy)
         const lo = layerOpts(style, lc, k < n ? baseOpts.seed : seed);
@@ -235,8 +234,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const st = frontStats(s);
         const pre = s.layers.some(l => l.failed);
         const short = wantStatement ? statementLayers(s, style.statement, seed, ordered).length - statementCount(s) : 0;
-        const notGrounded = style.layout === 'grounded' ? s.layers.filter(l => l.strategy !== 'Grounded').length : 0;
-        const score = (pre ? 10 : 0) + 5 * Math.max(0, short) + 5 * notGrounded + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
+        const score = (pre ? 10 : 0) + 5 * Math.max(0, short) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
         return { s, st, score, k, seed, misordered };
     };
     // 2. only for the candidate we'd keep: join one-anchor parts with bridges
@@ -245,8 +243,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const s = c.s;
         s.layers.forEach((L, i) => { if (L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
         // suspended lenses go in last, once every layer already holds together
-        // (Grounded has no bridges or long legs to hold a suspended lens)
-        if (!s.layers.some(l => l.failed) && style.layout !== 'grounded') suspendLenses(s, style.suspend, c.seed,
+        if (!s.layers.some(l => l.failed)) suspendLenses(s, style.suspend, c.seed,
             style.layout === 'simple' || style.layout === 'hub' ? { minRadius: 28 * (s.width / 250) } : {});
         s.layers.forEach(L => {
             if (!L.rings.length || L.failed) return;
@@ -254,8 +251,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
             if (!chk.ok) { L.failed = true; L.reasons = chk.reasons; }
         });
         c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0) || zoneViolations(s) > 0
-            || (wantStatement && statementCount(s) < statementLayers(s, style.statement, c.seed, ordered).length)
-            || (style.layout === 'grounded' && s.layers.some(l => l.strategy !== 'Grounded'));   // every layer, or try again
+            || (wantStatement && statementCount(s) < statementLayers(s, style.statement, c.seed, ordered).length);
         return !c.failed && !c.misordered;
     };
 

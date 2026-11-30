@@ -19,7 +19,7 @@ export const STATEMENT_MODES = {
     one:  { name: 'One (a single big lens in the piece)' },
     each: { name: 'One per layer (at different anchors)' },
 };
-export const STATEMENT_SKIPS = ['simple', 'hub', 'orbit', 'grounded'];      // layouts that already have big lenses
+export const STATEMENT_SKIPS = ['simple', 'hub', 'orbit'];      // layouts that already have big lenses
 const KIND_OF = { Drift: 'drift', Constellation: 'constellation', Orbit: 'orbit' };
 
 /** Which layers should carry a statement lens (indexes), for a mode. */
