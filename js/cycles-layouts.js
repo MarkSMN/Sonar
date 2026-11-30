@@ -25,6 +25,7 @@ export const LAYOUTS = {
     orbit:         { name: 'Orbit (big lens + satellites)' },
     simple:        { name: 'Simple (2-3 large lenses per layer, no small ones)' },
     hub:           { name: 'Hub (one big lens touches all 3 anchors)' },
+    grounded:      { name: 'Grounded (big lenses low on tiny legs, no curves or bridges)' },
     mix:           { name: 'Mix (a different layout per layer)' },
 };
 const KINDS = ['drift', 'constellation', 'orbit'];
@@ -268,7 +269,94 @@ function hub(b) {
     return true;
 }
 
-const BUILD = { drift, constellation, orbit, simple, hub };
+// Grounded (Mark, 2026-11-29: "large lens sets with tiny little legs ... close to
+// the ground, no curves or bridges"). Each layer is a chain of 2-5 big lenses
+// sitting just above the floor, every one on a single short straight leg
+// (8-26 mm at 250 mm). The chain holds together by tangency alone - lens to
+// lens, and through all 3 anchors - so it needs no bridge. The anchors are made
+// low for it (groundedAnchors).
+function grounded(b) {
+    // (a depth plan's role scale nudges sizes, so they can still grow toward the back)
+    const k = b.width / 250 * Math.min(1.2, Math.max(0.7, b.scale || 1)), top = b.groundY - 8, band = 18 * b.width / 250;
+    const R = () => b.between(36, b.width >= 225 ? 72 : 62) * k;
+    const lowY = (r) => top - b.between(0, band) - r;                 // center height for a low lens
+    const isLow = (c) => c.y + c.radius >= top - band - 0.01;
+    const A = b.anchors.map((a, i) => ({ ...a, i })).sort((p, q) => p.x - q.x);
+    const touches = (ai) => b.rings.some(q => Math.abs(Math.hypot(q.x - b.anchors[ai].x, q.y - b.anchors[ai].y) - q.radius - aR) < 0.3);
+    // a low lens tangent to circle p ({x, y, r}), on side dir (+1 right / -1 left)
+    const lowNext = (p, dir) => {
+        for (let t = 0; t < 30; t++) {
+            const r = R() * (1 - t / 90), y = lowY(r), d = p.r + r, dy = y - p.y;
+            if (Math.abs(dy) >= d) continue;
+            const c = { x: p.x + dir * Math.sqrt(d * d - dy * dy), y, radius: r };
+            if (b.fits(c)) return b.add(c);
+        }
+        return -1;
+    };
+    // a low lens tangent to both p and q (anchor or lens), scanning sizes
+    const lowBetween = (p, q) => {
+        const rMax = (b.width >= 225 ? 76 : 64) * k, rMin = 30 * k;
+        for (let i = 0; i <= 30; i++) {
+            const r = rMax - (rMax - rMin) * (i / 30);
+            for (const side of b.r() < 0.5 ? [1, -1] : [-1, 1]) {
+                const d1 = r + p.r, d2 = r + q.r, dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+                if (d === 0 || d > d1 + d2 || d < Math.abs(d1 - d2)) continue;
+                const a = (d1 * d1 - d2 * d2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, d1 * d1 - a * a));
+                const c = { x: p.x + (a * dx) / d - side * (h * dy) / d, y: p.y + (a * dy) / d + side * (h * dx) / d, radius: r };
+                if (isLow(c) && b.fits(c)) return b.add(c);
+            }
+        }
+        return -1;
+    };
+    // 1. the first lens touches the leftmost anchor (from its left or right)
+    let cur = -1;
+    for (let t = 0; t < 30 && cur < 0; t++) cur = lowNext(b.anchorCircle(A[0].i), b.r() < 0.35 ? -1 : 1);
+    if (cur < 0) return false;
+    b.attached.add(A[0].i);
+    // 2. walk right: a lens touching the last lens and the next anchor, with
+    //    in-between lenses when the gap is too wide
+    for (const a of A.slice(1)) {
+        if (touches(a.i)) { b.attached.add(a.i); continue; }
+        let got = -1;
+        for (let hop = 0; hop < 3 && got < 0; hop++) {
+            got = lowBetween(b.ringCircle(cur), b.anchorCircle(a.i));
+            if (got < 0) {
+                if (b.rings.length >= 5) return false;
+                const nxt = lowNext(b.ringCircle(cur), Math.sign(a.x - b.rings[cur].x) || 1);
+                if (nxt < 0) return false;
+                cur = nxt;
+                if (touches(a.i)) { got = cur; break; }
+            }
+        }
+        if (got < 0) return false;
+        cur = got;
+        b.attached.add(a.i);
+    }
+    // 3. sometimes one more lens off either end
+    if (b.rings.length < 5 && b.r() < 0.5) {
+        const left = b.r() < 0.5;
+        const end = b.rings.reduce((best, q, i) => (left ? q.x < b.rings[best].x : q.x > b.rings[best].x) ? i : best, 0);
+        lowNext(b.ringCircle(end), left ? -1 : 1);
+    }
+    return b.rings.length >= 2 && b.rings.length <= 5;
+}
+
+/** Three anchors low in the square, 55-135 mm apart, for the Grounded layout. */
+export function groundedAnchors(seed, width, height) {
+    const r = rng(seed ^ 0x2C1B3C6D);
+    const k = width / 250, top = height / 2 - 8;
+    for (let t = 0; t < 400; t++) {
+        const g1 = (55 + r() * 80) * k, g2 = (55 + r() * 80) * k;
+        const room = width - 2 * 30 * k - g1 - g2;
+        if (room < 0) continue;
+        const x0 = -width / 2 + 30 * k + r() * room;
+        const pts = [x0, x0 + g1, x0 + g1 + g2].map(x => ({ x, y: top - (20 + r() * 65) * k, radius: 3.18 }));
+        return pts;
+    }
+    return null;
+}
+
+const BUILD = { drift, constellation, orbit, simple, hub, grounded };
 
 /** One layer with a layout. Returns a layer snapshot or null. */
 export function buildLayoutLayer(engine, kind, o) {
@@ -289,6 +377,11 @@ export function buildLayoutLayer(engine, kind, o) {
     if (b.attached.size < o.anchors.length) return null;
     const L = legUp(engine, b.rings, b.poles, { ...o, legStrategy: Math.floor(b.r() * engine.LEG_STRATEGIES.length) });
     b.rings.forEach((q, i) => { if (q.statement) L.rings[i].statement = true; });
+    if (kind === 'grounded') {
+        // one short straight leg under every lens; no curved legs, no bridges
+        L.rings.forEach(q => { q.legType = 'single'; q.adjacentRingIndex = -1; });
+        L.bridges = [];
+    }
     L.strategy = LAYOUTS[kind].name.split(' (')[0];
     return L;
 }

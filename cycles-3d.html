@@ -1010,9 +1010,10 @@ function styleHelpText() {
         mix: 'each layer gets Drift, Constellation or Orbit.',
         simple: '2-3 large lenses per layer and no small ones, like the original desktop pieces.',
         hub: 'one big lens in one layer touches all 3 anchors; the other layers are Simple.',
+        grounded: 'a chain of 2-5 big lenses sitting just above the floor, each on one short straight leg (8-26 mm). The lenses hold together by touching each other and the 3 low anchors - no curved legs, no bridges.',
     };
     if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]} Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)`);
-    if (state.style.statement && state.style.statement !== 'none') lines.push(['simple', 'hub', 'orbit'].includes(state.style.layout)
+    if (state.style.statement && state.style.statement !== 'none') lines.push(['simple', 'hub', 'orbit', 'grounded'].includes(state.style.layout)
         ? `<b>Statement lens:</b> ${S.LAYOUTS[state.style.layout].name.split(' (')[0]} already has big lenses, so this setting is left out here.`
         : `<b>Statement lens:</b> ${state.style.statement === 'each' ? 'every layer gets' : 'one layer gets'} a big lens (110-180 mm across), placed first on a pole above an anchor or touching one; the layer's clusters, bridges and legs grow around it. ${state.style.statement === 'each' ? 'Each sits at a different anchor.' : ''}`);
     if (state.style.zone && state.style.zone !== 'none') lines.push(`<b>Keep-out zone:</b> one area of the square, the same in all 3 layers, where no lens or anchor may go (not even partly), so the piece leans away from it. Legs and bridges may still cross it to reach the floor. Shown hatched below; never in renders.`);

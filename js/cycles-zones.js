@@ -33,22 +33,25 @@ function rng(seed) {
     };
 }
 
-/** The zone for a mode, seed and workspace size (null for none). Deterministic. */
-export function makeZone(mode, seed, W, H) {
+/**
+ * The zone for a mode, seed and workspace size (null for none). Deterministic.
+ * opts.high: keep the zone off the floor (the Grounded layout lives there).
+ */
+export function makeZone(mode, seed, W, H, opts = {}) {
     if (!ZONE_MODES[mode] || mode === 'none') return null;
     const r = rng((seed ^ 0x2545F491) >>> 0);
     const between = (a, b) => a + r() * (b - a);
     const kind = mode === 'random' ? KINDS[Math.floor(r() * KINDS.length)] : mode;
     const L = -W / 2, R = W / 2, T = -H / 2, B = H / 2;
     if (kind === 'corner') {
-        const top = r() < 0.6, left = r() < 0.5;
+        const top = opts.high || r() < 0.6, left = r() < 0.5;
         const w = between(0.35, 0.55) * W, h = between(0.35, 0.55) * H;
         return { kind: 'rect', shape: 'corner', side: (top ? 'top' : 'bottom') + '-' + (left ? 'left' : 'right'),
             x0: left ? L : R - w, x1: left ? L + w : R, y0: top ? T : B - h, y1: top ? T + h : B };
     }
     if (kind === 'band') {
         const u = r();
-        const side = u < 0.3 ? 'left' : u < 0.6 ? 'right' : u < 0.85 ? 'top' : 'bottom';
+        const side = u < 0.3 ? 'left' : u < 0.6 ? 'right' : (u < 0.85 || opts.high) ? 'top' : 'bottom';
         const t = (side === 'bottom' ? between(0.2, 0.3) : between(0.25, 0.4)) * (side === 'left' || side === 'right' ? W : H);
         const z = { kind: 'rect', shape: 'band', side, x0: L, x1: R, y0: T, y1: B };
         if (side === 'left') z.x1 = L + t; else if (side === 'right') z.x0 = R - t;
@@ -56,7 +59,7 @@ export function makeZone(mode, seed, W, H) {
         return z;
     }
     if (kind === 'diagonal') {
-        const top = r() < 0.6, left = r() < 0.5;
+        const top = opts.high || r() < 0.6, left = r() < 0.5;
         const cx = left ? L : R, cy = top ? T : B, sx = left ? 1 : -1, sy = top ? 1 : -1;
         const a = between(0.5, 0.85) * W, b = between(0.5, 0.85) * H;
         const p1 = { x: cx + sx * a, y: cy }, p2 = { x: cx, y: cy + sy * b };
@@ -75,11 +78,11 @@ export function makeZone(mode, seed, W, H) {
         const along = between(-0.5, 0.5);
         const z = { kind: 'round', shape: 'round', side, r: rad,
             cx: side === 'left' ? L - out : side === 'right' ? R + out : along * W,
-            cy: side === 'top' ? T - out : along * (H * 0.6) - H * 0.1 };
+            cy: side === 'top' ? T - out : opts.high ? along * (H * 0.3) - H * 0.25 : along * (H * 0.6) - H * 0.1 };
         return z;
     }
     return { kind: 'round', shape: 'round', side: 'inside', r: rad,
-        cx: between(-1, 1) * (W / 2 - rad - 12), cy: between(-H / 2 + rad + 12, H / 2 - rad - 40) };
+        cx: between(-1, 1) * (W / 2 - rad - 12), cy: between(-H / 2 + rad + 12, opts.high ? -H * 0.05 : H / 2 - rad - 40) };
 }
 
 /** Does a circle {x, y, radius} reach into the zone (closer than ZONE_GAP)? */
