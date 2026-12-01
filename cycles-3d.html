@@ -323,7 +323,7 @@
         <div class="section-title">Favorites <button id="btnClearFavs" style="padding:2px 6px;font-size:9px">clear</button></div>
         <div id="favs"></div>
         <div id="favsEmpty">Press F to save the current sculpture here.</div>
-        <div class="btns" style="margin-top:6px"><button id="btnFavSheet" title="One HTML file: an image, seed and details for every favorite, plus a full backup">Save sheet (.html)</button><button id="btnFavRestore" title="Bring favorites back from a saved sheet or backup">Restore…</button></div>
+        <div class="btns" style="margin-top:6px"><button id="btnFavSheet" title="One HTML file: an image, seed and details for every favorite, plus a full backup">Save sheet (.html)</button><button id="btnFavRestore" title="Bring favorites back from a saved sheet or backup">Restore…</button><button class="wide" id="btnFavGallery" title="One HTML file: every favorite as an image, 4 columns, no text or gaps">Save gallery (.html)</button></div>
         <input type="file" id="favRestoreInput" accept=".html,.htm,.json" style="display:none">
         <div class="btns" style="margin-top:6px"><button class="wide" id="btnBreed" disabled>Breed: pick 1-2 parents (♥)</button></div>
         <div class="help" id="breedHelp">♥ a favorite to make it a parent. Two parents: a sheet of 12 offspring. One parent: it breeds with what's on screen. A child takes each Style setting from one parent or the other (with the odd mutation), one parent's anchors, often one of its frames, and one parent's palette.</div>
@@ -831,14 +831,6 @@ function buildScene() {
         }
         lensGroup.visible = state.showLenses;
         g.add(lensGroup);
-        if (sculpture.zone) {
-            const pts = Z.zoneOutline(sculpture.zone, sculpture.width, sculpture.height).map(p => new THREE.Vector3(p.x, p.y, -0.3));
-            const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts),
-                new THREE.LineDashedMaterial({ color: 0x777777, dashSize: 3, gapSize: 3, transparent: true, opacity: 0.55 }));
-            line.computeLineDistances();
-            line.name = 'zoneOutline';
-            g.add(line);
-        }
         sculptureRoot.add(g);
         layerGroups.push(g);
     });
@@ -1018,7 +1010,7 @@ function styleHelpText() {
     if (state.style.statement && state.style.statement !== 'none') lines.push(['simple', 'hub', 'orbit'].includes(state.style.layout)
         ? `<b>Statement lens:</b> ${S.LAYOUTS[state.style.layout].name.split(' (')[0]} already has big lenses, so this setting is left out here.`
         : `<b>Statement lens:</b> ${state.style.statement === 'each' ? 'every layer gets' : 'one layer gets'} a big lens (110-180 mm across), placed first on a pole above an anchor or touching one; the layer's clusters, bridges and legs grow around it. ${state.style.statement === 'each' ? 'Each sits at a different anchor.' : ''}`);
-    if (state.style.zone && state.style.zone !== 'none') lines.push(`<b>Keep-out zone:</b> one area of the square, the same in all 3 layers, where no lens or anchor may go (not even partly), so the piece leans away from it. Legs and bridges may still cross it to reach the floor. Shown hatched below; never in renders.`);
+    if (state.style.zone && state.style.zone !== 'none') lines.push(`<b>Keep-out zone:</b> one area of the square, the same in all 3 layers, where no lens or anchor may go (not even partly), so the piece leans away from it. Legs and bridges may still cross it to reach the floor. Shown hatched in the small front view below; never on the model or in renders.`);
     if (state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
     if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
     if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
@@ -1472,6 +1464,31 @@ function restoreFavorites(text) {
     renderFavs();
     toast(add.length ? `Restored ${add.length} favorite${add.length > 1 ? 's' : ''}${list.length > add.length ? ` (${list.length - add.length} already here)` : ''}` : 'All of those are already in your favorites');
 }
+// The favorites gallery: images only, 4 across, edge to edge, scroll through all.
+async function saveFavoritesGallery() {
+    const favs = safeStorage.get(FAV_KEY, []);
+    if (!favs.length) { toast('No favorites yet (press F)'); return; }
+    toast(`Rendering ${favs.length} favorites…`);
+    const imgs = [];
+    for (const f of favs) {
+        await new Promise(r => setTimeout(r, 0));
+        let img = f.thumb;
+        try { img = thumbOf(P.sculptureFromJSON(f.json), 640, 800); } catch (err) { console.warn('gallery: could not render', f.seed, err); }
+        imgs.push(`<img src="${img}" alt="">`);
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cycles ${stamp}</title><style>
+html,body{margin:0;padding:0;background:#fff}
+main{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+img{display:block;width:100%;height:auto}
+</style></head><body><main>
+${imgs.join('\n')}
+</main></body></html>`;
+    download(`cycles-gallery-${stamp}.html`, html, 'text/html');
+    toast(`Saved a gallery of ${favs.length} favorites`);
+}
+$('btnFavGallery').onclick = saveFavoritesGallery;
 $('btnFavSheet').onclick = saveFavoritesSheet;
 $('btnFavRestore').onclick = () => $('favRestoreInput').click();
 $('favRestoreInput').onchange = (e) => {
