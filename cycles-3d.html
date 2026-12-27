@@ -101,6 +101,7 @@
     #hqStage .empty { max-width: 260px; line-height: 1.6; color: #777; text-align: center; }
     #hqSide { width: 250px; flex: none; overflow: auto; background: #1f1f1f; color: #ccc; padding: 14px; }
     #hqSide label { display: block; color: #999; margin: 10px 0 4px; }
+    #hqSide [hidden] { display: none; }
     #hqSide .check { display: flex; margin-top: 12px; }
     #hqSide .btns { margin-top: 14px; }
     #hqBar { height: 4px; background: #333; margin-top: 12px; } #hqBar i { display: block; height: 100%; width: 0; background: #8db4de; }
@@ -1093,6 +1094,8 @@ function styleHelpText() {
         hub: 'one big lens in one layer touches all 3 anchors; the other layers are Simple.',
         echo: 'one figure, a large lens with one to three small ones on its rim, repeated in all three layers. It slides, swings around an anchor, or grows from front to back, so the overlaps do the color mixing. No straight leg runs more than 76 mm unbraced. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
         window: 'lenses gather around one round opening, and each layer carries its own part of the ring. No lens, leg or anchor crosses the opening. Sometimes the ring itself is left open on one side. No straight leg runs more than 76 mm unbraced. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
+        minimal: 'three to five lenses in the whole piece. Either two circles, one of them in two layers so its color reads deeper, or every lens the same size. No straight leg runs more than 76 mm unbraced, and every piece passes the weight check. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
+        micro: 'one micro cluster, small lenses that touch and never overlap each other, in one layer. The other two layers hold one big quiet lens each, sometimes the same lens twice. The cluster is always one connected group, no straight leg runs more than 76 mm unbraced, and every piece passes the weight check. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
         bloom: 'a tight heap of very different sizes with one small lens, the bloom, floating off the top. Its stem runs up along the side of another lens. Blooms are 38 mm across or less on a stem under 38 mm, and no straight leg runs more than 76 mm unbraced. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
     };
     if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]}${S.isWhole(state.style.layout) ? '' : ' Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)'}`);
@@ -1345,6 +1348,7 @@ async function generate(seed, { pushHistory = true } = {}) {
         zone: anyLocked && prev.zone ? prev.zone : undefined,     // locked layers keep their keep-out zone
         wind: anyLocked && prev.wind ? prev.wind : undefined,     // and their wind
         opening: anyLocked && prev.opening && state.style.layout === 'window' ? prev.opening : undefined,     // and their window
+        idea: anyLocked && prev.minimal && prev.layout === state.style.layout ? prev.minimal : undefined,     // Minimal and Micro + minimal: the same lens size, the cluster in the same layer
     };
     const st = { ...state.style };
     // locked layers are swapped in afterwards, so prune only after that (and leave them alone)
@@ -1877,7 +1881,7 @@ async function studioPNG() {
 
 // ------------------------------------------------------------------ high-quality render (js/cycles-render.js)
 let hqJob = null, hqDone = false, hqRun = 0;
-const hqSet = { ...Rd.RENDER_DEFAULTS };
+const hqSet = { ...Rd.RENDER_DEFAULTS, what: 'piece', from: 'new' };
 /** The piece with real materials: printed frames, and thin lenses that light passes through. */
 function hqPiece() {
     const root = new THREE.Group(), keep = [state.lensLook, state.colorSet, state.tint, state.showRings];
@@ -1900,9 +1904,10 @@ const hqNote = (t) => { $('hqNote').textContent = t; };
 function hqEmpty() { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Choose the settings, then press Render. The picture gets cleaner while you watch.'; $('hqStage').replaceChildren(d); }
 function openHQ() { if (!sculpture) return; if (state.auto) setAuto(false); $('hq').classList.add('on'); hqEmpty(); hqNote(''); }
 function dropHQ() { hqRun++; hqJob?.dispose(); hqJob = null; hqDone = false; $('hqSave').disabled = true; $('hqGo').textContent = 'Render'; $('hqBar').firstElementChild.style.width = '0'; }
-function closeHQ() { dropHQ(); $('hq').classList.remove('on'); hqEmpty(); }
+function closeHQ() { if (hqSet.what === 'sheet') sheetLane.cancel(); dropHQ(); $('hq').classList.remove('on'); hqEmpty(); }
 async function runHQ() {
-    if (hqJob && !hqDone) { hqJob.stop(); return; }
+    if (hqJob && !hqDone) { hqJob.stop(); if (hqSet.what === 'sheet') hqNote('Stopping…'); return; }
+    if (hqSet.what === 'sheet') return runHQSheet();
     dropHQ(); const run = hqRun; $('hqGo').textContent = 'Stop here'; hqNote('Getting ready. The first render takes a little longer.');
     const height = +hqSet.size, width = Math.round(height * (hqSet.shape === 'square' ? 1 : hqSet.shape === 'view' ? view.clientWidth / view.clientHeight : 0.8));
     const st = studioCamera(sculpture, width / height), cam = hqSet.view === 'orbit' ? camera : st.cam, piece = hqPiece();
@@ -1917,14 +1922,76 @@ async function runHQ() {
     } catch (e) { if (run !== hqRun) return; console.error(e); dropHQ(); hqEmpty(); hqNote('The render could not start. Check the internet connection, or try a smaller size.'); }
     finally { disposeTree(piece); }
 }
+// The rendered contact sheet: 32 pieces, 4 across and 8 down, 1080 x 1920 px (Mark, 2026-12-27)
+let hqTiles = [];
+const hqMinutes = (s) => (s < 90 ? `${Math.max(5, Math.round(s / 5) * 5)} seconds` : `${Math.round(s / 60)} minutes`);
+async function runHQSheet() {
+    dropHQ(); const run = hqRun, N = Rd.SHEET.cols * Rd.SHEET.rows, t0 = performance.now(); hqTiles = [];
+    $('hqGo').textContent = 'Stop here'; hqNote('Getting ready. The first render takes a little longer.');
+    const favs = hqSet.from === 'favs' ? safeStorage.get(FAV_KEY, []).slice(0, N).map(f => P.sculptureFromJSON(f.json)) : [];
+    // new pieces come from the same menus as the G sheet; the next one is made while this one renders
+    const fresh = async () => {
+        for (let k = 0; k < 4; k++) {
+            const st = state.shuffleStyle ? randomStyle() : { ...state.style, count: newCount() }, seed = newSeed(st), lensScale = state.lensAuto ? autoLens(state.workspace, st, seed) : state.lensScale;
+            const s = await sheetLane.run({ kind: 'generate', opts: { ...plainOpts(genOpts(seed)), lensScale }, style: { ...st, lensScale } }).catch(e => { if (e.replaced) return null; console.error(e); return null; });
+            if (run !== hqRun) return null;
+            if (s && P.checkSculpture(s).ok) return s;
+        }
+        return null;
+    };
+    const make = (i) => (i >= N || (hqSet.from === 'favs' && i >= favs.length) ? Promise.resolve(null) : favs[i] ? Promise.resolve(favs[i]) : fresh());
+    let ahead = null;
+    const next = async (i) => {
+        const s = await (ahead || make(i)); ahead = null;
+        if (run !== hqRun) return null;
+        ahead = make(i + 1);
+        if (!s) return null;
+        const keep = sculpture; let piece;
+        sculpture = s; try { piece = hqPiece(); } finally { sculpture = keep; }
+        const st = studioCamera(s, Rd.SHEET.cellW / Rd.SHEET.cellH); st.cam.zoom = Rd.SHEET.zoom; hqTiles[i] = s;
+        return { piece, camera: st.cam, focusAt: new THREE.Vector3(0, st.target.y, 0), floorY: -P.floorY(s.groundY), backZ: layerZ(s.layers.length - 1), free: () => disposeTree(piece) };
+    };
+    try {
+        if (hqSet.from === 'favs' && !favs.length) { dropHQ(); hqNote('No favorites saved yet. Press F on a piece to save it.'); return; }
+        const total = hqSet.from === 'favs' ? favs.length : N;
+        const job = await Rd.startSheet({ next, set: hqSet, host: $('hqStage'), onProgress: (p) => {
+            if (run !== hqRun || p.cell >= total) return;
+            const share = (p.cell + p.passes / p.of) / total, s = (performance.now() - t0) / 1000;
+            $('hqBar').firstElementChild.style.width = share * 100 + '%';
+            hqNote(`Piece ${p.cell + 1} of ${total}${p.cell > 1 ? `, about ${hqMinutes(s / share * (1 - share))} left` : ''}`);
+        } });
+        if (run !== hqRun) { job.dispose(); return; }
+        hqJob = job; const end = await job.done; if (run !== hqRun) return;
+        if (end.error) throw end.error;
+        hqDone = true; $('hqSave').disabled = !end.cells; $('hqGo').textContent = 'Render again';
+        hqNote(end.cells ? `Done: ${end.cells} ${end.cells === 1 ? 'piece' : 'pieces'} in ${hqMinutes(end.seconds)}. Click a piece to add it to your favorites. Nothing is saved until you press Save PNG.` : 'Stopped before the first piece was done.');
+        job.canvas.style.cursor = 'pointer';
+        job.canvas.onclick = (e) => {            // the picture is fitted inside the canvas element, centered
+            const b = job.canvas.getBoundingClientRect(), k = Math.min(b.width / job.canvas.width, b.height / job.canvas.height), x = (e.clientX - b.left - (b.width - job.canvas.width * k) / 2) / k, y = (e.clientY - b.top - (b.height - job.canvas.height * k) / 2) / k;
+            const c = Math.floor(x / Rd.SHEET.cellW), w = Math.floor(y / Rd.SHEET.cellH), i = w * Rd.SHEET.cols + c, s = c >= 0 && c < Rd.SHEET.cols && w >= 0 && i < end.cells && hqTiles[i];
+            if (!s || hqSet.from === 'favs') return;
+            if (s.kept) { hqNote(`${s.seed} is already in your favorites.`); return; }
+            if (pushFavorite(s, thumbOf(s, 320, 240))) { s.kept = true; hqNote(`Added ${s.seed} to your favorites.`); }
+        };
+    } catch (e) { if (run !== hqRun) return; console.error(e); dropHQ(); hqEmpty(); hqNote('The render could not start. Check the internet connection, or try again.'); }
+}
 function setupHQ() {
+    const pickers = { what: ['What to render', { piece: 'This piece', sheet: 'Contact sheet, 4 x 8 (1080 x 1920 px)' }], from: ['Pieces on the sheet', { new: '32 new ones, from your current settings', favs: 'My newest 32 favorites' }] };
+    for (const [k, [name, o]] of Object.entries(pickers)) { const l = document.createElement('label'), c = document.createElement('select'); l.textContent = name; l.htmlFor = c.id = 'hq_' + k; fillSelect(c, Object.entries(o), false); c.value = hqSet[k]; c.onchange = () => { const busy = hqJob && !hqDone; if (busy || hqDone) { if (hqSet.what === 'sheet') sheetLane.cancel(); dropHQ(); hqEmpty(); hqNote(''); } hqSet[k] = c.value; forSheet(); }; $('hqFields').append(l, c); }
+    // a sheet has its own size, shape and view, and its Quality is per piece
+    const forSheet = () => {
+        const on = hqSet.what === 'sheet', show = (id, y) => { const c = $('hq_' + id); c.hidden = !y; c.previousSibling.hidden = !y; };
+        show('from', on); for (const k of ['size', 'shape', 'view']) show(k, !on);
+        const times = on ? { 15: 'Quick', 60: 'Good', 240: 'Best (slow)' } : Rd.RENDER_OPTIONS.time; fillSelect($('hq_time'), Object.entries(times), false); $('hq_time').value = hqSet.time;
+    };
     const names = { time: 'Quality', size: 'Size', shape: 'Shape', view: 'View', light: 'Light', back: 'Background', focus: 'Depth of field' };
     for (const [k, name] of Object.entries(names)) { const l = document.createElement('label'), c = document.createElement('select'); l.textContent = name; l.htmlFor = c.id = 'hq_' + k; fillSelect(c, Object.entries(Rd.RENDER_OPTIONS[k]), false); c.value = hqSet[k]; c.onchange = () => { hqSet[k] = c.value; lamp(); }; $('hqFields').append(l, c); }
     const l = document.createElement('label'), s = document.createElement('input'); l.textContent = 'Lamp softness'; l.htmlFor = s.id = 'hq_soft'; s.type = 'range'; s.min = 0; s.max = 100; s.value = hqSet.soft; s.oninput = () => { hqSet.soft = +s.value; };
     const c = document.createElement('label'), b = document.createElement('input'); c.className = 'check'; b.type = 'checkbox'; b.checked = hqSet.smooth; b.onchange = () => { hqSet.smooth = b.checked; }; c.append(b, 'Smooth out the last grain'); $('hqFields').append(l, s, c);
     const lamp = () => { s.disabled = hqSet.light !== 'lamp'; }; lamp();
+    forSheet();
     $('btnHQ').onclick = openHQ; $('hqClose').onclick = closeHQ; $('hqGo').onclick = runHQ;
-    $('hqSave').onclick = () => hqJob?.canvas.toBlob(b2 => { if (b2) download(`${baseName()}_render.png`, b2); }, 'image/png');
+    $('hqSave').onclick = () => hqJob?.canvas.toBlob(b2 => { if (b2) download(hqSet.what === 'sheet' ? `cycles3d_sheet_${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '_')}.png` : `${baseName()}_render.png`, b2); }, 'image/png');
 }
 
 const exportSettings = () => ({ layerGap: state.layerGap, frameColors: state.frameColors.slice(0, sculpture.layers.length) });
@@ -2009,7 +2076,7 @@ function loadSculptureData(data, label) {
     }
 }
 
-// Bloom, Echo and Window solve the whole piece at once, so some Style menus do nothing for them
+// Bloom, Echo, Window, Minimal and Micro + minimal solve the whole piece at once, so some Style menus do nothing for them
 function wholeOn() { return S.isWhole(state.style.layout) && (!state.style.layers || state.style.layers === 'same'); }
 // ------------------------------------------------------------------ wiring
 function syncStyleControls() {

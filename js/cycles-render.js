@@ -24,10 +24,45 @@ export const printed = (color) => new THREE.MeshPhysicalMaterial({ color, roughn
  */
 export async function startRender(o) {
     lib = lib || await import('three-gpu-pathtracer');
-    const { WebGLPathTracer, PhysicalCamera, DenoiseMaterial } = lib, q = o.set;
+    const q = o.set, r = rendererOf(o.width, o.height), { sc, cam, bin } = photoSet(o, q), pt = tracerOf(r, 3);
+    pt.setScene(sc, cam);
+    o.host.replaceChildren(r.domElement);
+    let raf = 0, over = false, gone = false, t0 = 0, resolve; const done = new Promise(k => { resolve = k; }), total = +q.time;
+    const finish = () => {
+        if (over) return; over = true; cancelAnimationFrame(raf);
+        if (q.smooth && pt.samples >= 1) smoothOut(r, pt);
+        resolve({ passes: Math.floor(pt.samples), seconds: t0 ? (performance.now() - t0) / 1000 : 0 });
+    };
+    const tick = () => {
+        if (over || gone) return;
+        try { pt.renderSample(); } catch (e) { over = true; resolve({ error: e }); return; }
+        if (!pt.isCompiling && !t0 && pt.samples > 0) t0 = performance.now();
+        const s = t0 ? (performance.now() - t0) / 1000 : 0; o.onProgress({ seconds: s, share: Math.min(1, s / total), passes: Math.floor(pt.samples), stage: t0 ? 'render' : 'prepare' });
+        if (s >= total && pt.samples >= 2) finish(); else raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return { canvas: r.domElement, stop: finish, done, dispose() { gone = true; cancelAnimationFrame(raf); if (!over) { over = true; resolve({ cancelled: true }); } bin.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); endTracer(r, pt); } };
+}
+
+function rendererOf(w, h) {
     const r = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
-    r.setPixelRatio(1); r.setSize(o.width, o.height, false); r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
-    const sc = new THREE.Scene(), bin = []; sc.background = new THREE.Color(0x000000);
+    r.setPixelRatio(1); r.setSize(w, h, false); r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
+    return r;
+}
+function tracerOf(r, tiles) {
+    const pt = new lib.WebGLPathTracer(r); pt.tiles.set(tiles, tiles); pt.bounces = 12; pt.transmissiveBounces = 20; pt.filterGlossyFactor = 0.25; pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.rasterizeScene = false; pt.synchronizeRenderSize = true;
+    return pt;
+}
+// takes the last grain out of the finished picture
+function smoothOut(r, pt) {
+    const m = new lib.DenoiseMaterial({ map: pt.target.texture }); m.sigma = 2.5; m.threshold = 0.04; m.kSigma = 1;
+    const s2 = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); s2.add(quad); r.setRenderTarget(null); r.render(s2, new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1)); quad.geometry.dispose(); m.dispose();
+}
+const endTracer = (r, pt) => { pt._renderQuad = pt._quad;      /* the library's own cleanup looks for the wrong name */ try { pt.dispose(); } catch (e) { console.warn('render cleanup', e); } r.dispose(); r.forceContextLoss(); r.domElement.remove(); };
+
+/** The photo setup around one piece: wall, floor, light, and the camera that sees it. */
+function photoSet(o, q) {
+    const { PhysicalCamera } = lib, sc = new THREE.Scene(), bin = []; sc.background = new THREE.Color(0x000000);
     const plane = (w, h, mat) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); bin.push(m); sc.add(m); return m; };
     const glow = q.back === 'white' ? 1 : q.back === 'gray' ? 0.42 : 0.015, lampOn = q.light === 'lamp';
     const wallZ = o.backZ - 420, far = 6000;
@@ -49,29 +84,51 @@ export async function startRender(o) {
         lamp.position.set(-140, o.floorY + 620, wallZ + 40); lamp.lookAt(0, o.floorY + 60, o.focusAt.z); sc.add(lamp);
     }
     sc.add(o.piece);
-    const cam = new PhysicalCamera(o.camera.fov, o.width / o.height, 1, 20000); cam.position.copy(o.camera.position); cam.quaternion.copy(o.camera.quaternion);
+    const cam = new PhysicalCamera(o.camera.fov, o.width / o.height, 1, 20000); cam.position.copy(o.camera.position); cam.quaternion.copy(o.camera.quaternion); cam.zoom = o.camera.zoom;
     cam.focusDistance = Math.max(1, o.focusAt.clone().sub(cam.position).dot(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion)));
     const mm = { off: 0, soft: 22, strong: 60 }[q.focus]; if (mm) cam.bokehSize = mm * 1000; else cam.fStop = 1e9;      // the library counts in meters, the piece in mm
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); sc.updateMatrixWorld(true);
-    const pt = new WebGLPathTracer(r); pt.tiles.set(3, 3); pt.bounces = 12; pt.transmissiveBounces = 20; pt.filterGlossyFactor = 0.25; pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.rasterizeScene = false; pt.synchronizeRenderSize = true;
-    pt.setScene(sc, cam);
-    o.host.replaceChildren(r.domElement);
-    let raf = 0, over = false, gone = false, t0 = 0, resolve; const done = new Promise(k => { resolve = k; }), total = +q.time;
-    const finish = () => {
-        if (over) return; over = true; cancelAnimationFrame(raf);
-        if (q.smooth && pt.samples >= 1) {
-            const m = new DenoiseMaterial({ map: pt.target.texture }); m.sigma = 2.5; m.threshold = 0.04; m.kSigma = 1;
-            const s2 = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); s2.add(quad); r.setRenderTarget(null); r.render(s2, new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1)); quad.geometry.dispose(); m.dispose();
+    return { sc, cam, bin };
+}
+
+// ------------------------------------------------------------------ the contact sheet: many small renders on one picture
+/** 4 x 8 pieces, 270 x 240 px each, no gaps: 1080 x 1920 px (Mark, 2026-12-27). */
+export const SHEET = { cols: 4, rows: 8, cellW: 270, cellH: 240, zoom: 1.3 };
+/** Light passes per piece, by Quality. */
+export const SHEET_PASSES = { 15: 80, 60: 300, 240: 1200 };
+/**
+ * o: { next(i): Promise<{ piece, camera, focusAt, floorY, backZ, free() } | null>, set, host, onProgress({ cell, passes, of, stage }) }.
+ * One piece is rendered at a time, by one tracer. Returns { canvas, stop(), dispose(), done }; done gives { cells, seconds }.
+ */
+export async function startSheet(o) {
+    lib = lib || await import('three-gpu-pathtracer');
+    const { cols, rows, cellW, cellH } = SHEET, q = { ...o.set, view: 'photo' }, of = SHEET_PASSES[q.time] || 300, r = rendererOf(cellW, cellH), pt = tracerOf(r, 1);
+    const canvas = document.createElement('canvas'), x = canvas.getContext('2d'); canvas.width = cols * cellW; canvas.height = rows * cellH;
+    x.fillStyle = q.back === 'dark' ? '#111' : '#fff'; x.fillRect(0, 0, canvas.width, canvas.height); o.host.replaceChildren(canvas);
+    let halt = false, gone = false, cells = 0; const t0 = performance.now(), frame = () => new Promise(k => requestAnimationFrame(k));
+    const run = async () => {
+        for (let i = 0; i < cols * rows && !halt; i++) {
+            o.onProgress({ cell: i, passes: 0, of, stage: 'make' });
+            const p = await o.next(i);
+            if (!p) continue;
+            const { sc, cam, bin } = halt ? { bin: [] } : photoSet({ ...p, width: cellW, height: cellH }, q);
+            try {
+                if (halt) break;
+                pt.setScene(sc, cam);
+                while (!halt && pt.samples < of) {
+                    await frame();
+                    if (gone) break;
+                    for (let k = 0; k < 4 && pt.samples < of; k++) pt.renderSample();
+                    o.onProgress({ cell: i, passes: Math.floor(pt.samples), of, stage: pt.isCompiling ? 'prepare' : 'render' });
+                }
+                if (gone || pt.samples < of) break;                // stopped partway: a half-clean piece is left out
+                if (q.smooth) smoothOut(r, pt);
+                x.drawImage(r.domElement, (i % cols) * cellW, Math.floor(i / cols) * cellH); cells++;
+            } finally { bin.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); p.free(); }
         }
-        resolve({ passes: Math.floor(pt.samples), seconds: t0 ? (performance.now() - t0) / 1000 : 0 });
+        return { cells, seconds: (performance.now() - t0) / 1000 };
     };
-    const tick = () => {
-        if (over || gone) return;
-        try { pt.renderSample(); } catch (e) { over = true; resolve({ error: e }); return; }
-        if (!pt.isCompiling && !t0 && pt.samples > 0) t0 = performance.now();
-        const s = t0 ? (performance.now() - t0) / 1000 : 0; o.onProgress({ seconds: s, share: Math.min(1, s / total), passes: Math.floor(pt.samples), stage: t0 ? 'render' : 'prepare' });
-        if (s >= total && pt.samples >= 2) finish(); else raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return { canvas: r.domElement, stop: finish, done, dispose() { gone = true; cancelAnimationFrame(raf); if (!over) { over = true; resolve({ cancelled: true }); } pt._renderQuad = pt._quad;      /* the library's own cleanup looks for the wrong name */ try { pt.dispose(); } catch (e) { console.warn('render cleanup', e); } bin.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); r.dispose(); r.forceContextLoss(); r.domElement.remove(); } };
+    const done = run().catch(error => ({ error, cells }));
+    done.then(() => endTracer(r, pt));
+    return { canvas, stop() { halt = true; }, done, dispose() { halt = gone = true; canvas.remove(); } };
 }

@@ -30,6 +30,8 @@ export const LAYOUTS = {
     bloom:         { name: 'Bloom (tight heap, one small lens floats off the top)', whole: true },   // js/cycles-bloom.js solves all 3 layers at once
     echo:          { name: 'Echo (one figure repeated through the 3 layers)', whole: true },                // js/cycles-gestures.js
     window:        { name: 'Window (lenses ring an open center)', whole: true },
+    minimal:       { name: 'Minimal (3 to 5 lenses)', whole: true },                                         // js/cycles-minimal.js
+    micro:         { name: 'Micro + minimal (a micro cluster with big quiet lenses)', whole: true },
 };
 const KINDS = ['drift', 'constellation', 'orbit'];
 const D = P.DIMS, aR = D.anchorDiameter / 2;

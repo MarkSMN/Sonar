@@ -19,6 +19,7 @@ import { WIND_MODES, makeWind, windRejects, windDrift } from './cycles-wind.js';
 import { COUNT_MODES, thinLenses, capLenses, lensTotal } from './cycles-count.js';
 import { solveBloom, bloomColor } from './cycles-bloom.js';
 import { solveGesture, echoColors, windowColors } from './cycles-gestures.js';
+import { solveMinimal, minimalColors } from './cycles-minimal.js';
 export { COUNT_MODES, capLenses, lensTotal };
 export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES, STATEMENT_MODES, WIND_MODES };
 
@@ -248,23 +249,23 @@ export function frontStats(s, res = 1.5) {
     };
 }
 
-/** Layouts that solve the whole piece at once: Bloom, Echo, Window. */
+/** Layouts that solve the whole piece at once: Bloom, Echo, Window, Minimal, Micro + minimal. */
 export const isWhole = (layout) => !!(LAYOUTS[layout] && LAYOUTS[layout].whole);
 /** Settings those layouts leave out (they solve lenses, anchors and legs together). */
 export const BLOOM_SKIPS = ['depth', 'spread', 'anchors', 'legs', 'suspend', 'statement'];
 /** A Bloom, Echo or Window sculpture for baseOpts.seed, or null (js/cycles-bloom.js, js/cycles-gestures.js). Wind and overlap pick among a few candidates. */
 function wholeSculpture(engine, baseOpts, style, o) {
-    const kind = style.layout, label = LAYOUTS[kind].name.split(' (')[0], solve = kind === 'bloom' ? solveBloom : (x) => solveGesture(kind, x);
+    const kind = style.layout, label = LAYOUTS[kind].name.split(' (')[0], solve = kind === 'bloom' ? solveBloom : kind === 'minimal' || kind === 'micro' ? (x) => solveMinimal(kind, x) : (x) => solveGesture(kind, x);
     const { ws, zone, wind, n, target } = o, seed0 = baseOpts.seed;
     const lo = layerOpts({ ...style, depth: 'random' }, 3, seed0);
     let best = null;
     for (let k = 0; k < n; k++) {
         const seed = k ? hash32(seed0, k) : seed0;
-        const b = solve({ seed, width: ws.width, height: ws.height, groundY: ws.height / 2, scale: baseOpts.lensScale || 1, count: style.count, anchors: baseOpts.anchors, opening: baseOpts.opening, figure: baseOpts.figure, zone, blocked: zone ? (c) => zoneHits(zone, c) : null, tries: baseOpts.anchors ? 3000 : 900 });
+        const b = solve({ seed, width: ws.width, height: ws.height, groundY: ws.height / 2, scale: baseOpts.lensScale || 1, count: style.count, anchors: baseOpts.anchors, opening: baseOpts.opening, figure: baseOpts.figure, idea: baseOpts.idea, zone, blocked: zone ? (c) => zoneHits(zone, c) : null, tries: baseOpts.anchors ? 3000 : 900 });
         if (!b) continue;
         const s = {
             seed: seed0, anchorSeed: seed, workspace: engine.WORKSPACES[baseOpts.workspace] ? baseOpts.workspace : 'square', width: b.width, height: b.height, groundY: b.groundY,
-            lensScale: baseOpts.lensScale || 1, anchors: b.anchors, attempts: b.tries, layout: kind, legs: b.legs, ...(b.opening ? { opening: b.opening } : {}),
+            lensScale: baseOpts.lensScale || 1, anchors: b.anchors, attempts: b.tries, layout: kind, legs: b.legs, ...(b.opening ? { opening: b.opening } : {}), ...(b.minimal ? { minimal: b.minimal } : {}),
             layers: b.layers.map((L, i) => ({ index: i, strategy: label, legStrategy: label, ...L, attempts: b.tries })),
             ...(zone ? { zone } : {}), ...(wind ? { wind } : {}),
         };
@@ -497,6 +498,7 @@ export function dealPalette(engine, s, key, n, picked = []) {
 function gestureColors(s, colors, n, skip) {
     if (s.layout === 'echo') echoColors(s, colors, n, skip);
     else if (s.layout === 'window' && s.opening) windowColors(s, colors, n, skip);
+    else if (s.layout === 'minimal' || s.layout === 'micro') minimalColors(s, colors, n, skip);
 }
 export function pickPalette(engine, n) {
     let a = (n ^ 0x7A3C9E21) >>> 0;

@@ -13,6 +13,7 @@
 // is only returned if it passes every rule and stands.
 import * as P from './cycles-parts.js';
 import { echoFigure } from './cycles-gestures.js';
+import { minimalIdea, minimalHolds } from './cycles-minimal.js';
 export { echoFigure };
 import * as S from './cycles-styles.js';
 
@@ -55,6 +56,10 @@ function newSeed(engine, style, r, base) {
     return base.capNew === undefined ? draw() : S.drawColorful(r, draw, (n) => S.oneHue(engine, style, n));
 }
 
+// Minimal and Micro + minimal: a swapped-in frame must keep the piece minimal (one cluster at most) and standing under its own weight
+const ideaOf = (A, style) => (A.minimal && style.layout === A.layout && (!style.layers || style.layers === 'same') ? { idea: minimalIdea(A) } : {});
+const sameIdea = (s, A) => (s.minimal || A.minimal ? !!s.minimal && minimalHolds(s) : true);
+
 export function childStyle(A, B, r, mutation = 0.12) {
     const st = {};
     for (const [k, opts] of Object.entries(GENES)) {
@@ -87,6 +92,7 @@ export function breed(engine, A, B, seed, base = {}) {
             ...(zoneFrom ? { zone: JSON.parse(JSON.stringify(zoneFrom.zone)) } : {}),
             ...(windFrom ? { wind: { ...windFrom.wind } } : {}),
             ...(donor.opening && style.layout === 'window' ? { opening: { ...donor.opening } } : {}),       // the same window, so a kept frame stays clear of it
+            ...ideaOf(donor, style),
         }, { ...style, lensScale: base.lensScale || 1 });
         if (!P.checkSculpture(s).ok) continue;
 
@@ -98,7 +104,7 @@ export function breed(engine, A, B, seed, base = {}) {
             for (const i of order) {
                 const before = s.layers[i];
                 s.layers[i] = JSON.parse(JSON.stringify(donor.layers[i]));
-                if (P.checkSculpture(s).ok) { kept = i; break; }
+                if (P.checkSculpture(s).ok && sameIdea(s, donor)) { kept = i; break; }
                 s.layers[i] = before;
             }
         }
@@ -172,6 +178,7 @@ export function neighbor(engine, A, seed, base = {}) {
             ...(A.zone && A.style && A.style.zone === style.zone ? { zone: JSON.parse(JSON.stringify(A.zone)) } : {}),
             ...(A.wind && A.style && A.style.wind === style.wind ? { wind: { ...A.wind } } : {}),
             ...(A.opening && style.layout === 'window' ? { opening: { ...A.opening } } : {}),
+            ...ideaOf(A, style),
         }, { ...style, lensScale: base.lensScale || A.lensScale || 1 });
         if (!P.checkSculpture(s).ok) continue;
         const pal = paletteOf(engine, A);
@@ -185,7 +192,7 @@ export function neighbor(engine, A, seed, base = {}) {
                 if (kept.includes(i)) continue;
                 const before = s.layers[i];
                 s.layers[i] = JSON.parse(JSON.stringify(A.layers[i]));
-                if (P.checkSculpture(s).ok) kept.push(i); else s.layers[i] = before;
+                if (P.checkSculpture(s).ok && sameIdea(s, A)) kept.push(i); else s.layers[i] = before;
             }
             if (kept.length >= want) break;
         }
