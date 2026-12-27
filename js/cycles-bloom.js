@@ -82,6 +82,58 @@ export function layerStrength(L, anchors, groundY) {
     return worst;
 }
 
+/**
+ * Chained support (Mark, 2026-12-27; rule 29). A layer is one printed piece, so a lens is held by everything it
+ * touches, not only by its own legs. Mark's rule: one touch point is enough at any size if it leads in a chain to an
+ * anchor (the anchor itself, or a lens whose own chain reaches one without going back through this lens). A lens with
+ * no such chain stands on its legs alone, and a leg to one side, with the lens pushed out past it, is never allowed:
+ * its center must sit between its legs, and from 30 mm across it needs two legs, not one under the middle.
+ * Groups are followed through lenses AND anchors. The 76 mm straight limit stays firm. A curved leg over the limit
+ * is allowed only as a helper: the layer must still stand, and every lens stay held, without it.
+ * Returns { ok, reasons: [text], worst }. New layouts use this one; layerStrength stays as it is, because Bloom,
+ * Echo and Window seeds that are already shared depend on it.
+ */
+export function chainedStrength(L, anchors, groundY) {
+    const g = P.layerGeometry(L, groundY), R = L.rings, n = R.length, N = n + anchors.length, B = [...R.map(q => ({ x: q.x, y: q.y, r: q.radius })), ...anchors.map(a => ({ x: a.x, y: a.y, r: aR }))];
+    const near = B.map((p, i) => B.map((q, j) => j).filter(j => j !== i && !(i >= n && j >= n) && dist(p, B[j]) < p.r + B[j].r + 0.3)), reasons = [];
+    let worst = 0;
+    // the legs: which lenses each one carries, and its longest unbraced stretch
+    const legs = g.legs.map(l => {
+        const x = l.x0 + l.w / 2, low = l.y0 + l.h, U = g.arcs.some(a => Math.abs(Math.abs(x - a.cx) - a.r) < 0.7 && Math.abs(low - a.cy) < 1), end = U ? groundY : low, id = parseInt(l.src.slice(1), 10) - 1, on = new Set();
+        if (l.src[0] === 'L') on.add(id);
+        else { const b = L.bridges[id]; for (const i of [b.lens1Index, b.lens2Index]) if ([R[i].x, R[i].x - R[i].radius + OFF, R[i].x + R[i].radius - OFF].some(v => Math.abs(v - x) < 0.1)) on.add(i); }
+        R.forEach((q, i) => { if (Math.abs(Math.abs(q.x - x) - (q.radius - OFF)) < 0.1 && l.y0 < q.y - 1 && end > q.y + 1) on.add(i); });
+        const ys = [l.y0, end];
+        for (const a of anchors) if (Math.abs(a.x - x) < 2.6 && a.y > l.y0 && a.y < end) ys.push(a.y);
+        for (const q of R) { const d = Math.abs(q.x - x); if (d < q.radius) { const h = Math.sqrt(q.radius ** 2 - d * d); for (const y of [q.y - h, q.y + h]) if (y > l.y0 && y < end) ys.push(y); } }
+        ys.sort((a, b) => a - b);
+        let free = 0;
+        for (let i = 1; i < ys.length; i++) free = Math.max(free, ys[i] - ys[i - 1]);
+        if (!U && free > BLOOM_RULES.straight) reasons.push(`straight leg ${Math.round(free)} mm`);
+        worst = Math.max(worst, free * (U ? 0.75 : 1));
+        return { x, on, helper: U && free > BLOOM_RULES.curved };
+    }).filter(l => !l.helper);
+    const reaches = (from, without) => { const seen = new Set([without, from]), st = [from]; while (st.length) { const i = st.pop(); if (i >= n) return true; for (const j of near[i]) if (!seen.has(j)) { seen.add(j); st.push(j); } } return false; };
+    R.forEach((q, i) => {
+        if (q.bloom || near[i].some(j => reaches(j, i))) return;
+        const own = [...new Set(legs.filter(l => l.on.has(i)).map(l => l.x))], lo = Math.min(...own), hi = Math.max(...own);
+        if (!own.length) reasons.push(`lens ${i + 1} is not held`);
+        else if (q.x < lo - 1 || q.x > hi + 1) reasons.push(`lens ${i + 1} hangs out past a leg on one side`);
+        else if (q.radius >= BLOOM_RULES.bigLens && hi - lo < 1) reasons.push(`lens ${i + 1} stands on one leg`);
+    });
+    // each connected group stands on feet either side of its weight
+    const seen = new Set();
+    for (let i = 0; i < n; i++) if (!seen.has(i)) {
+        const m = [], st = [i]; seen.add(i);
+        while (st.length) { const k = st.pop(); m.push(k); for (const j of near[k]) if (!seen.has(j)) { seen.add(j); st.push(j); } }
+        const r = m.filter(k => k < n), big = Math.max(...r.map(k => R[k].radius));
+        if (big < BLOOM_RULES.bigLens || r.some(k => R[k].bloom)) continue;
+        const f = legs.filter(l => r.some(k => l.on.has(k))).map(l => l.x), w = r.reduce((t, k) => t + R[k].radius ** 2, 0), cx = r.reduce((t, k) => t + R[k].x * R[k].radius ** 2, 0) / w;
+        if (!f.length || Math.max(...f) - Math.min(...f) < big * 0.95 || cx < Math.min(...f) - 1 || cx > Math.max(...f) + 1) reasons.push('weight not between its feet');
+    }
+    return { ok: !reasons.length, reasons, worst };
+}
+
 // ------------------------------------------------------------------ the heap
 // wanted lenses per layer, front to back, in mm for the 250 square at scale 1 (floor at y = 0, up is negative)
 function heap(u, count, room = 0) {
