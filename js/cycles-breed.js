@@ -82,6 +82,7 @@ export function breed(engine, A, B, seed, base = {}) {
         const count = (donor.style || {}).count;                  // as sparse as the parent it takes its anchors from
         if (count && count !== 'full') style.count = count;
         else if (base.capNew) style.count = 'capped';             // a child of an old, fuller piece is still a new piece
+        if (base.joins) style.joins = base.joins;                 // new pieces follow rule 33, whatever the parents did
         const childSeed = newSeed(engine, style, r, base);
         // a parent's keep-out zone is inherited as it was (the same empty corner)
         const zoneFrom = [A, B].find(p => p.zone && p.style && p.style.zone === style.zone);
@@ -109,6 +110,7 @@ export function breed(engine, A, B, seed, base = {}) {
             }
         }
         if (!underCap(engine, s, style, childSeed, kept >= 0 ? [kept] : [])) continue;
+        if (style.joins === 'firm' && !S.firmUp(s, kept >= 0 ? [kept] : [])) continue;      // a kept frame can bring a lone U back (rule 33)
         // one palette for the whole sculpture, from A or B
         const pal = paletteOf(engine, r() < 0.5 ? A : B) || paletteOf(engine, A) || paletteOf(engine, B);
         // (the kept frame takes it too: its resemblance is its shape, rule 18 is one palette)
@@ -131,6 +133,7 @@ function wholeNeighbor(engine, A, idea, seed, base) {
     const style = { ...DEFAULTS, ...(A.style || {}), layout: A.layout, layers: 'same', glitch: 'off' };
     if (A.glitchStyle) for (const k of ['color', 'wind', 'zone', 'overlap']) if (A.glitchStyle[k]) style[k] = A.glitchStyle[k];
     if (base.capNew && (!style.count || style.count === 'full')) style.count = 'capped';
+    if (base.joins) style.joins = base.joins;
     for (let t = 0; t < 10; t++) {
         const r = rng((seed + t * 0x85EBCA6B) >>> 0);
         const s = S.generateStyled(engine, {
@@ -164,6 +167,7 @@ export function neighbor(engine, A, seed, base = {}) {
         const r = rng((seed + t * 0x85EBCA6B) >>> 0);
         const style = { ...DEFAULTS, ...(A.style || {}) };
         if (base.capNew && (!style.count || style.count === 'full')) style.count = 'capped';
+        if (base.joins) style.joins = base.joins;
         let changed = null;
         if (r() < 0.5) {
             const genes = Object.keys(GENES);
@@ -197,6 +201,7 @@ export function neighbor(engine, A, seed, base = {}) {
             if (kept.length >= want) break;
         }
         if (!kept.length || !underCap(engine, s, style, seed, kept)) continue;
+        if (style.joins === 'firm' && !S.firmUp(s, kept)) continue;
         s.front = S.frontStats(s);
         s.style = style;
         s.neighborOf = A.seed;

@@ -419,7 +419,7 @@ const state = {
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
     shuffleStyle: true,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none', layers: 'same', wind: 'none', glitch: 'off', count: 'capped' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none', layers: 'same', wind: 'none', glitch: 'off', count: 'capped', joins: 'firm' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -999,7 +999,7 @@ function styleHash(s) {
     // size and lens scale only when they aren't the usual 250 x 250 at 100%
     const lens = Math.round((s.lensScale || 1) * 100);
     return styleHashBase(s) + (s.workspace && s.workspace !== 'square' ? `&size=${s.workspace}` : '') + (lens !== 100 || (s.workspace && s.workspace !== 'square') ? `&lens=${lens}` : '')
-        + (s.style && s.style.count && s.style.count !== 'full' ? `&count=${s.style.count}` : '');
+        + (s.style && s.style.count && s.style.count !== 'full' ? `&count=${s.style.count}` : '') + (s.style && s.style.joins === 'firm' ? '&joins=firm' : '');
 }
 function styleHashBase(s) {
     const st = s.style;
@@ -1025,6 +1025,8 @@ function readStyleHash() {
     // a link without a count was made before the lens cap: show that piece as it was
     if (S.COUNT_MODES[get('count')]) { state.style.count = get('count'); state.countAuto = get('count') === 'capped'; }
     else if (get('seed')) state.style.count = 'full';
+    // and one without joins was made before rule 33 (no more than one layer on a lone U)
+    if (get('seed') && get('joins') !== 'firm') delete state.style.joins;
     if (engine.WORKSPACES[get('size')]) { state.workspace = get('size'); $('workspace').value = state.workspace; }
     const lens = +get('lens');
     if (lens >= 30 && lens <= 150) {
@@ -1130,7 +1132,7 @@ function shuffleStyle() {
         depth: pick(S.DEPTH_PLANS), color: S.pickColorPlan(Math.random), overlap: pick(S.OVERLAP_TARGETS),
         layout: pick(S.LAYOUTS), spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES),
         suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement(),
-        layers: pickLayers(), wind: pickWind(), glitch: state.style.glitch || 'off', count: newCount(),     // the Glitch dial stays where you set it
+        layers: pickLayers(), wind: pickWind(), glitch: state.style.glitch || 'off', count: newCount(), joins: 'firm',     // the Glitch dial stays where you set it
     };
     for (let i = 0; i < MAX_LAYERS; i++) {
         if (state.locked[i]) continue;
@@ -1153,6 +1155,7 @@ function genOpts(seed) {
         seed, layerCount: state.layerCount, workspace: state.workspace, lensScale: state.lensScale,
         strategies: [null, null, null], legStrategies: [null, null, null], palettes: [null, null, null],
         accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
+        joins: 'firm',                                    // and rule 33: no two layers on a lone U
         capNew: newCount() !== 'full',                    // bred pieces and neighbors follow the lens cap too
     };
 }
@@ -1160,7 +1163,7 @@ function randomStyle() {
     const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
     return { depth: pick(S.DEPTH_PLANS), color: S.pickColorPlan(Math.random), overlap: pick(S.OVERLAP_TARGETS), layout: pick(S.LAYOUTS),
              spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement(),
-             layers: pickLayers(), wind: pickWind(), glitch: state.style.glitch || 'off', count: newCount() };
+             layers: pickLayers(), wind: pickWind(), glitch: state.style.glitch || 'off', count: newCount(), joins: 'firm' };
 }
 // per-layer personalities and wind: often, not always (plain pieces still come up)
 function pickLayers() { const u = Math.random(); return u < 0.25 ? 'mixed' : u < 0.4 ? 'wild' : 'same'; }
@@ -1210,7 +1213,7 @@ async function openSheet(title, make) {
 function closeSheet() { sheetRun++; sheetLane.cancel(); $('sheet').classList.remove('on'); if (state.renderedView && sculpture) showStill(); }
 function freshSheet() {
     openSheet('Contact sheet: 12 new sculptures' + (state.shuffleStyle ? ' (shuffled styles)' : ''), () => {
-        const st = state.shuffleStyle ? randomStyle() : { ...state.style, count: newCount() };
+        const st = state.shuffleStyle ? randomStyle() : { ...state.style, count: newCount(), joins: 'firm' };
         const seed = newSeed(st), lensScale = state.lensAuto ? autoLens(state.workspace, st, seed) : state.lensScale;
         return sheetLane.run({ kind: 'generate', opts: { ...plainOpts(genOpts(seed)), lensScale }, style: { ...st, lensScale } });
     });
@@ -1262,7 +1265,7 @@ function neighborSheet() {
 }
 function newSculpture() {
     if (state.shuffleStyle) shuffleStyle();
-    state.style.count = newCount(); syncStyleControls();
+    state.style.count = newCount(); state.style.joins = 'firm'; syncStyleControls();
     generate(newSeed());
 }
 
@@ -1374,6 +1377,7 @@ async function generate(seed, { pushHistory = true } = {}) {
             if (P.checkSculpture(t).ok) s.layers = t.layers;
         }
         S.applyLegMode(s, st.legs, seed, frozen);
+        if (st.joins === 'firm') S.firmUp(s, frozen);
         s.style = { ...s.style, legs: st.legs };
     }
     s.genMs = performance.now() - t0;
@@ -1392,6 +1396,7 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
         if (!s.style.layers) state.style.layers = 'same';
         if (!s.style.wind) state.style.wind = 'none';
         if (!s.style.count) state.style.count = 'full';
+        if (s.style.joins) state.style.joins = s.style.joins; else delete state.style.joins;
         if (!s.style.glitch) state.style.glitch = 'off';
         if ($('styleDepth')) syncStyleControls();
     }
@@ -1881,7 +1886,7 @@ async function studioPNG() {
 
 // ------------------------------------------------------------------ high-quality render (js/cycles-render.js)
 let hqJob = null, hqDone = false, hqRun = 0;
-const hqSet = { ...Rd.RENDER_DEFAULTS, what: 'piece', from: 'new' };
+const hqSet = { ...Rd.RENDER_DEFAULTS, what: 'piece', from: 'new', stand: 'shelves' };
 /** The piece with real materials: printed frames, and thin lenses that light passes through. */
 function hqPiece() {
     const root = new THREE.Group(), keep = [state.lensLook, state.colorSet, state.tint, state.showRings];
@@ -1932,7 +1937,7 @@ async function runHQSheet() {
     // new pieces come from the same menus as the G sheet; the next one is made while this one renders
     const fresh = async () => {
         for (let k = 0; k < 4; k++) {
-            const st = state.shuffleStyle ? randomStyle() : { ...state.style, count: newCount() }, seed = newSeed(st), lensScale = state.lensAuto ? autoLens(state.workspace, st, seed) : state.lensScale;
+            const st = state.shuffleStyle ? randomStyle() : { ...state.style, count: newCount(), joins: 'firm' }, seed = newSeed(st), lensScale = state.lensAuto ? autoLens(state.workspace, st, seed) : state.lensScale;
             const s = await sheetLane.run({ kind: 'generate', opts: { ...plainOpts(genOpts(seed)), lensScale }, style: { ...st, lensScale } }).catch(e => { if (e.replaced) return null; console.error(e); return null; });
             if (run !== hqRun) return null;
             if (s && P.checkSculpture(s).ok) return s;
@@ -1949,7 +1954,8 @@ async function runHQSheet() {
         const keep = sculpture; let piece;
         sculpture = s; try { piece = hqPiece(); } finally { sculpture = keep; }
         const st = studioCamera(s, Rd.SHEET.cellW / Rd.SHEET.cellH); st.cam.zoom = Rd.SHEET.zoom; hqTiles[i] = s;
-        return { piece, camera: st.cam, focusAt: new THREE.Vector3(0, st.target.y, 0), floorY: -P.floorY(s.groundY), backZ: layerZ(s.layers.length - 1), free: () => disposeTree(piece) };
+        const floor = -P.floorY(s.groundY), sh = hqSet.stand === 'shelves' ? Rd.shelfView(i, floor, Math.max(s.height, s.width * 0.93) / 250) : null;      // one camera for the whole sheet
+        return { piece, ...(sh || { camera: st.cam }), focusAt: new THREE.Vector3(0, st.target.y, 0), floorY: -P.floorY(s.groundY), backZ: layerZ(s.layers.length - 1), free: () => disposeTree(piece) };
     };
     try {
         if (hqSet.from === 'favs' && !favs.length) { dropHQ(); hqNote('No favorites saved yet. Press F on a piece to save it.'); return; }
@@ -1958,6 +1964,7 @@ async function runHQSheet() {
             if (run !== hqRun || p.cell >= total) return;
             const share = (p.cell + p.passes / p.of) / total, s = (performance.now() - t0) / 1000;
             $('hqBar').firstElementChild.style.width = share * 100 + '%';
+            if (!p.cell && !p.passes) { hqNote('Getting ready. The first render after opening the page can take a couple of minutes to start.'); return; }
             hqNote(`Piece ${p.cell + 1} of ${total}${p.cell > 1 ? `, about ${hqMinutes(s / share * (1 - share))} left` : ''}`);
         } });
         if (run !== hqRun) { job.dispose(); return; }
@@ -1976,12 +1983,12 @@ async function runHQSheet() {
     } catch (e) { if (run !== hqRun) return; console.error(e); dropHQ(); hqEmpty(); hqNote('The render could not start. Check the internet connection, or try again.'); }
 }
 function setupHQ() {
-    const pickers = { what: ['What to render', { piece: 'This piece', sheet: 'Contact sheet, 4 x 8 (1080 x 1920 px)' }], from: ['Pieces on the sheet', { new: '32 new ones, from your current settings', favs: 'My newest 32 favorites' }] };
+    const pickers = { what: ['What to render', { piece: 'This piece', sheet: 'Contact sheet, 4 x 8 (1080 x 1920 px)' }], from: ['Pieces on the sheet', { new: '32 new ones, from your current settings', favs: 'My newest 32 favorites' }], stand: ['How they are shown', { shelves: 'On plexi shelves, one camera', each: 'Each from the front' }] };
     for (const [k, [name, o]] of Object.entries(pickers)) { const l = document.createElement('label'), c = document.createElement('select'); l.textContent = name; l.htmlFor = c.id = 'hq_' + k; fillSelect(c, Object.entries(o), false); c.value = hqSet[k]; c.onchange = () => { const busy = hqJob && !hqDone; if (busy || hqDone) { if (hqSet.what === 'sheet') sheetLane.cancel(); dropHQ(); hqEmpty(); hqNote(''); } hqSet[k] = c.value; forSheet(); }; $('hqFields').append(l, c); }
     // a sheet has its own size, shape and view, and its Quality is per piece
     const forSheet = () => {
         const on = hqSet.what === 'sheet', show = (id, y) => { const c = $('hq_' + id); c.hidden = !y; c.previousSibling.hidden = !y; };
-        show('from', on); for (const k of ['size', 'shape', 'view']) show(k, !on);
+        show('from', on); show('stand', on); for (const k of ['size', 'shape', 'view']) show(k, !on);
         const times = on ? { 15: 'Quick', 60: 'Good', 240: 'Best (slow)' } : Rd.RENDER_OPTIONS.time; fillSelect($('hq_time'), Object.entries(times), false); $('hq_time').value = hqSet.time;
     };
     const names = { time: 'Quality', size: 'Size', shape: 'Shape', view: 'View', light: 'Light', back: 'Background', focus: 'Depth of field' };
@@ -2157,7 +2164,7 @@ function bind() {
     fillSelect($('styleLayers'), Object.entries(S.LAYER_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleWind'), Object.entries(S.WIND_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleGlitch'), Object.entries(S.GLITCH_LEVELS).map(([k, v]) => [k, v.name]), false);
-    const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
+    const onStyle = (key) => (e) => { state.style[key] = e.target.value; state.style.joins = 'firm'; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
     $('styleOverlap').onchange = onStyle('overlap');

@@ -88,7 +88,10 @@ export function layerStrength(L, anchors, groundY) {
  * anchor (the anchor itself, or a lens whose own chain reaches one without going back through this lens). A lens with
  * no such chain stands on its legs alone, and a leg to one side, with the lens pushed out past it, is never allowed:
  * its center must sit between its legs, and from 30 mm across it needs two legs, not one under the middle.
- * Groups are followed through lenses AND anchors. The 76 mm straight limit stays firm. A curved leg over the limit
+ * Legs hold too (Mark, from the printed layer 2 of 1951461893): an anchor on a leg braces it, and a leg that runs
+ * through another lens is printed into it, so both carry the chain on. The one exception is a lens's own leg at its
+ * side: an anchor further down that leg does not excuse a lens pushed out past it.
+ * Groups are followed through lenses, legs AND anchors; a group that reaches an anchor is held by it. The 76 mm straight limit stays firm. A curved leg over the limit
  * is allowed only as a helper: the layer must still stand, and every lens stay held, without it.
  * Returns { ok, reasons: [text], worst }. New layouts use this one; layerStrength stays as it is, because Bloom,
  * Echo and Window seeds that are already shared depend on it.
@@ -107,27 +110,33 @@ export function chainedStrength(L, anchors, groundY) {
         for (const a of anchors) if (Math.abs(a.x - x) < 2.6 && a.y > l.y0 && a.y < end) ys.push(a.y);
         for (const q of R) { const d = Math.abs(q.x - x); if (d < q.radius) { const h = Math.sqrt(q.radius ** 2 - d * d); for (const y of [q.y - h, q.y + h]) if (y > l.y0 && y < end) ys.push(y); } }
         ys.sort((a, b) => a - b);
+        // what the leg is printed into on its way down: anchors on it, and frames it crosses
+        const pins = anchors.map((a, k) => (Math.abs(a.x - x) < aR && a.y > l.y0 && a.y < end ? n + k : -1)).filter(k => k >= 0);
+        const cross = R.map((q, i) => (!on.has(i) && Math.abs(q.x - x) < q.radius - 0.6 && q.y + Math.sqrt(q.radius ** 2 - (q.x - x) ** 2) > l.y0 + 1 && q.y - Math.sqrt(q.radius ** 2 - (q.x - x) ** 2) < end ? i : -1)).filter(i => i >= 0);
+        const under = [...on].filter(i => Math.abs(R[i].x - x) < R[i].radius * 0.5);                 // lenses it stands under, not beside
         let free = 0;
         for (let i = 1; i < ys.length; i++) free = Math.max(free, ys[i] - ys[i - 1]);
         if (!U && free > BLOOM_RULES.straight) reasons.push(`straight leg ${Math.round(free)} mm`);
         worst = Math.max(worst, free * (U ? 0.75 : 1));
-        return { x, on, helper: U && free > BLOOM_RULES.curved };
+        return { x, on, pins, cross, under, helper: U && free > BLOOM_RULES.curved };
     }).filter(l => !l.helper);
-    const reaches = (from, without) => { const seen = new Set([without, from]), st = [from]; while (st.length) { const i = st.pop(); if (i >= n) return true; for (const j of near[i]) if (!seen.has(j)) { seen.add(j); st.push(j); } } return false; };
+    // what each lens or anchor leads to: what it touches, and what the legs through it or under it lead to
+    const links = B.map((b, i) => { const to = new Set(near[i]); for (const l of legs) if (i >= n ? l.pins.includes(i) : l.cross.includes(i) || l.under.includes(i)) for (const j of [...l.pins, ...l.cross, ...l.on]) if (j !== i) to.add(j); return [...to]; });
+    const reaches = (from, without) => { const seen = new Set([without, from]), st = [from]; while (st.length) { const i = st.pop(); if (i >= n) return true; for (const j of links[i]) if (!seen.has(j)) { seen.add(j); st.push(j); } } return false; };
     R.forEach((q, i) => {
-        if (q.bloom || near[i].some(j => reaches(j, i))) return;
+        if (q.bloom || links[i].some(j => reaches(j, i))) return;
         const own = [...new Set(legs.filter(l => l.on.has(i)).map(l => l.x))], lo = Math.min(...own), hi = Math.max(...own);
         if (!own.length) reasons.push(`lens ${i + 1} is not held`);
         else if (q.x < lo - 1 || q.x > hi + 1) reasons.push(`lens ${i + 1} hangs out past a leg on one side`);
         else if (q.radius >= BLOOM_RULES.bigLens && hi - lo < 1) reasons.push(`lens ${i + 1} stands on one leg`);
     });
-    // each connected group stands on feet either side of its weight
+    // each connected group stands on feet either side of its weight, unless it reaches an anchor
     const seen = new Set();
     for (let i = 0; i < n; i++) if (!seen.has(i)) {
         const m = [], st = [i]; seen.add(i);
-        while (st.length) { const k = st.pop(); m.push(k); for (const j of near[k]) if (!seen.has(j)) { seen.add(j); st.push(j); } }
+        while (st.length) { const k = st.pop(); m.push(k); for (const j of links[k]) if (!seen.has(j)) { seen.add(j); st.push(j); } }
         const r = m.filter(k => k < n), big = Math.max(...r.map(k => R[k].radius));
-        if (big < BLOOM_RULES.bigLens || r.some(k => R[k].bloom)) continue;
+        if (m.some(k => k >= n) || big < BLOOM_RULES.bigLens || r.some(k => R[k].bloom)) continue;
         const f = legs.filter(l => r.some(k => l.on.has(k))).map(l => l.x), w = r.reduce((t, k) => t + R[k].radius ** 2, 0), cx = r.reduce((t, k) => t + R[k].x * R[k].radius ** 2, 0) / w;
         if (!f.length || Math.max(...f) - Math.min(...f) < big * 0.95 || cx < Math.min(...f) - 1 || cx > Math.max(...f) + 1) reasons.push('weight not between its feet');
     }
@@ -158,9 +167,10 @@ export const MIN_R = 6.5;
 
 /**
  * The tools the whole-piece layouts share (Bloom here; Echo and Window in js/cycles-gestures.js).
+ * chained: legs are judged by the chained support rule instead of the stricter layerStrength (Minimal, Micro + minimal).
  * k = lens size, top = highest y a lens may reach, hole = a circle no lens, leg or anchor may enter (Window).
  */
-export function makeTools(o, { k, top, hole = null }) {
+export function makeTools(o, { k, top, hole = null, chained = false }) {
     const { width: W, groundY: G } = o;
     const inside = (c) => c.x - c.r > -W / 2 + 2 && c.x + c.r < W / 2 - 2 && c.y - c.r > top && c.y + c.r < G - 12;
     const free = (c, rings, A) => inside(c) && rings.every(q => dist(c, q) >= c.r + q.r - 0.15) && A.every(a => dist(c, a) >= c.r + aR - 0.15) && !(o.blocked && o.blocked({ x: c.x, y: c.y, radius: c.r })) && !(hole && dist(c, hole) < c.r + hole.r);
@@ -243,7 +253,7 @@ export function makeTools(o, { k, top, hole = null }) {
             if (L.bridges.some(b => R[b.lens1Index].bloom || R[b.lens2Index].bloom)) continue;
             if (!P.checkLayer(L, A, G, { ...P.PART_RULES, support: { outer, anchorsTotal: 3 } }).ok) continue;
             if (hole && enters(L)) continue;
-            const w = layerStrength(L, A, G);
+            const c = chained ? chainedStrength(L, A, G) : null, w = c ? (c.ok ? c.worst : null) : layerStrength(L, A, G);
             if (w === null) continue;
             found++;
             const g = P.layerGeometry(L, G), n = g.legs.length + g.arcs.length * 0.3 + w / 25;      // few, short legs

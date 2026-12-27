@@ -128,12 +128,14 @@ export function solveMinimal(kind, o) {
     // each seed has its own idea, size and place; the tries only look for a way to stand it up
     const family = micro ? (own() < 0.45 ? 'doubled' : 'two') : o.idea && o.idea.family && !['doubled', 'two'].includes(o.idea.family) ? o.idea.family : own() < 0.5 ? 'circles' : 'alike';
     const at = o.idea && Number.isInteger(o.idea.cluster) ? o.idea.cluster : Math.floor(own() * 3), big = 0.55 + 0.45 * own(), wantN = (n => (k < 0.9 ? Math.max(6, Math.round(n * 0.75)) : n))(o.count === 'sparse' ? 7 + Math.floor(own() * 3) : o.count === 'medium' ? 8 + Math.floor(own() * 4) : 9 + Math.floor(own() * 6));          // the smaller sizes have room for fewer
-    const lowR = Math.max(12, 30 * k), T = makeTools(o, { k, top });
+    const lowR = Math.max(12, 30 * k), T = makeTools(o, { k, top, chained: true }), sturdy = makeTools(o, { k, top });
     const own3 = Math.floor(own() * 3);
     // around given anchors (a relative, or locked layers) the lenses that fit are always the same few, so they are found once
     const S0 = given ? singles(given, Math.max(MIN_R + 4, 12 * k), 74 * k).filter(z => T.free(z, [], given)) : [], sets = new Map();
-    let weighed = 0;
-    for (let t = 0; t < (given ? 1500 : (o.tries || 900) * 12) && weighed < 60; t++) {
+    let weighed = 0, firm = false;            // pieces that stood but were too weak; after 40 of them it starts over with legs that follow the stricter old rule
+    const most = given ? 1500 : (o.tries || 900) * 12;
+    for (let t = 0; (t < most || !firm) && weighed < 100; t++) {
+        if (!firm && (weighed >= 40 || t >= most)) { firm = true; weighed = 40; t = 0; }
         const r0 = rng((o.seed ^ Math.imul(t + 1, 0x9E3779B1)) >>> 0), u = (a = 0, b = 1) => a + r0() * (b - a), ease = Math.max(0.6, 1 - t / 9000);
         let R = Math.max(lowR, (family === 'alike' ? 60 : 78) * sc * big * u(0.9, 1.1) * ease), p, q, A = given;
         const pr = family === 'alike' ? 1 : family === 'doubled' ? 1 : 1 / u(1.25, micro ? 1.7 : 2.7);
@@ -191,10 +193,10 @@ export function solveMinimal(kind, o) {
                 if (A.every(a => holds(a, S[i]))) opts.push([S[i]], [S[i]]);
                 for (let j = i + 1; j < S.length; j++) if (dist(S[i], S[j]) >= 2 * p.r - 0.15 && A.every(a => holds(a, S[i]) || holds(a, S[j]))) opts.push([S[i], S[j]]);
             }
-            const lay = [[p]], most = 3 + own3;                                                             // 3, 4 or 5 lenses
+            const lay = [[p]], upTo = 3 + own3;                                                             // 3, 4 or 5 lenses
             if (!given) { if (lap(p, q) >= 0.58) continue; lay.push([q]); }
-            for (let z = 0; z < 60 && lay.length < 3 && opts.length; z++) { const l = opts[Math.floor(u() * opts.length)]; if (l.every(w => far(w, lay.flat())) && lay.flat().length + l.length <= most) lay.push(l); }
-            if (lay.length < 3 || (!given && t < 3000 && lay.flat().length < most)) continue;
+            for (let z = 0; z < 60 && lay.length < 3 && opts.length; z++) { const l = opts[Math.floor(u() * opts.length)]; if (l.every(w => far(w, lay.flat())) && lay.flat().length + l.length <= upTo) lay.push(l); }
+            if (lay.length < 3 || (!given && t < 3000 && lay.flat().length < upTo)) continue;
             for (const l of lay) L.splice(Math.floor(u() * (L.length + 1)), 0, l.map(z => ({ ...z })));
         }
         const all = L.flat(), x0 = Math.min(...all.map(z => z.x - z.r)), x1 = Math.max(...all.map(z => z.x + z.r)), y0 = Math.min(...all.map(z => z.y - z.r));
@@ -203,7 +205,7 @@ export function solveMinimal(kind, o) {
         const layers = [];
         let ok = true;
         for (const i of [1, 0, 2]) {
-            const D = T.dress(L[i], A, u, i !== 1, 24);
+            const D = (firm ? sturdy : T).dress(L[i], A, u, i !== 1, 24);
             if (!D || !chainedStrength(D, A, G).ok) { ok = false; break; }
             layers[i] = D;
         }

@@ -4,6 +4,7 @@
 // openings and rod holes), flood-fills the solid pieces, and requires: every piece
 // stands on the ground and holds an anchor, every anchor is attached to a lens
 // piece, no loose fragments, and the piece count equals checkLayer()'s.
+import { joinsOk } from '../js/cycles-joins.js';
 import * as P from '../js/cycles-parts.js';
 import * as S from '../js/cycles-styles.js';
 import { createCyclesEngine } from '../js/cycles-engine.js';
@@ -142,6 +143,8 @@ for (const depth of Object.keys(S.DEPTH_PLANS)) for (const color of Object.keys(
 let layers = 0, bad = 0, mismatch = 0, nearTouch = 0, sculptures3 = 0, tipping = 0, balMismatch = 0, worstDiff = 0; const probs = {}; const badSeeds = [];
 // --layout=bloom (or echo, window): every styled piece uses that layout, over all four sizes
 const LAYOUT = (process.argv.find(a => a.startsWith('--layout=')) || '').slice(9);
+let lone = 0;                                          // pieces with two or more layers on a lone U
+const FIRM = process.argv.includes('--firm');    // as new pieces are made: rule 33, no two layers on a lone U
 const CAP = process.argv.includes('--cap');      // every styled piece with the 18-lens cap
 const OLD_LAYOUTS = Object.keys(S.LAYOUTS).filter(l => !S.LAYOUTS[l].whole);      // Bloom, Echo and Window are tested with --layout=bloom|echo|window
 const SIZES = [['square', 1], ['desktop', 0.7], ['tall', 0.8], ['wide', 0.6]];
@@ -158,7 +161,8 @@ const FROM = +((process.argv.find(a => a.startsWith('--from=')) || '').slice(7))
 for (let k = FROM; k < FROM + N; k++) {
   const seed = k * 104729 + 17;
   // the viewer's path: generateStyled (default style = plain generation + tip rejection)
-  const s = S.generateStyled(e, { seed, accept: P.checkLayer, ...(LAYOUT ? { workspace: SIZES[k % 4][0], lensScale: SIZES[k % 4][1] } : STYLED && k % 4 === 0 ? { workspace: 'desktop' } : {}) }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: LAYOUT || OLD_LAYOUTS[Math.floor(k / 9) % OLD_LAYOUTS.length], suspend: Object.keys(S.SUSPEND_MODES)[Math.floor(k / 2) % 3], zone: ZONES[Math.floor(k / 5) % ZONES.length], statement: ['none', 'one', 'each'][Math.floor(k / 7) % 3], layers: LAYOUT ? 'same' : ['same', 'mixed', 'wild'][Math.floor(k / 11) % 3], wind: ['none', 'breeze', 'gale'][Math.floor(k / 13) % 3], glitch: LAYOUT ? 'off' : ['off', 'off', 'nudge', 'weird', 'unhinged'][Math.floor(k / 17) % 5], count: CAP ? 'capped' : ['full', 'medium', 'sparse'][Math.floor(k / 4) % 3] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
+  const s = S.generateStyled(e, { seed, accept: P.checkLayer, ...(LAYOUT ? { workspace: SIZES[k % 4][0], lensScale: SIZES[k % 4][1] } : STYLED && k % 4 === 0 ? { workspace: 'desktop' } : {}) }, STYLED ? { ...combos[k % combos.length], spread: Object.keys(S.SPREAD_MODES)[Math.floor(k / 3) % 3], layout: LAYOUT || OLD_LAYOUTS[Math.floor(k / 9) % OLD_LAYOUTS.length], suspend: Object.keys(S.SUSPEND_MODES)[Math.floor(k / 2) % 3], zone: ZONES[Math.floor(k / 5) % ZONES.length], statement: ['none', 'one', 'each'][Math.floor(k / 7) % 3], layers: LAYOUT ? 'same' : ['same', 'mixed', 'wild'][Math.floor(k / 11) % 3], wind: ['none', 'breeze', 'gale'][Math.floor(k / 13) % 3], glitch: LAYOUT ? 'off' : ['off', 'off', 'nudge', 'weird', 'unhinged'][Math.floor(k / 17) % 5], ...(FIRM ? { joins: 'firm' } : {}), count: CAP ? 'capped' : ['full', 'medium', 'sparse'][Math.floor(k / 4) % 3] } : { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic' });
+  if (FIRM && !joinsOk(s)) lone++;
   const chk = P.checkSculpture(s);
   const wantZone = ((s.styleFallback || s.glitchStyle || s.style) || {}).zone; if (s.styleFallback) fallbacks++;
   if (wantZone && wantZone !== 'none') {
@@ -189,4 +193,5 @@ console.log(`layers failing the pixel test: ${bad}; checker more optimistic than
 console.log(`balance (${sculptures3} sculptures): tipping by the pixel balance ${tipping}; model more optimistic than pixels: ${balMismatch} (worst ${worstDiff.toFixed(2)} mm)`);
 if (STYLED) console.log(`keep-out zones: ${zoned} sculptures with a zone, ${zoneBad} with a lens or anchor in it, ${zoneLost} lost their zone; ${fallbacks} fell back to a plainer style`);
 console.log('problems:', probs); badSeeds.forEach(x => console.log('  ', x));
+  if (FIRM) console.log('pieces with two or more layers on a lone U:', lone);
 }

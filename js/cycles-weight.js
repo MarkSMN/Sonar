@@ -134,3 +134,10 @@ export function weightCheck(s, m = MATERIAL, rules = WEIGHT_RULES) {
     const reasons = []; if (sway > rules.sway) reasons.push(`sways ${sway.toFixed(0)} mm ${way} in a light bump`); if (sag > rules.sag) reasons.push(`bends ${sag.toFixed(1)} mm under its own weight`); if (lo < rules.reserve) reasons.push(`its legs can carry only ${lo.toFixed(1)} times its weight`); if (stress > rules.stress) reasons.push(`a ${where} is overloaded`);
     return { ok: !reasons.length, reasons, sag, sway, way, reserve: lo, stress, where, grams, at: F.n[at], move: [b.U[at * 6], b.U[at * 6 + 1], b.U[at * 6 + 2]], nodes: F.n.length };
 }
+
+/** Quick measure for comparing versions of one piece: mm it moves in a light bump, all feet held (weightCheck lets lifted feet go). */
+export function quickSway(s, m = MATERIAL) {
+    const F = frameOf(s, m); let far = 0;
+    for (const push of s.layers.length > 1 ? [[BUMP, 0, 0], [0, 0, BUMP]] : [[BUMP, 0, 0]]) { const q = F.solve(m, 1, null, push); if (!q) return Infinity; for (let i = 0; i < F.n.length; i++) far = Math.max(far, Math.hypot(q.U[i * 6], q.U[i * 6 + 1], q.U[i * 6 + 2])); }
+    return far;
+}

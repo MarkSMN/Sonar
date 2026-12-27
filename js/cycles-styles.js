@@ -20,6 +20,8 @@ import { COUNT_MODES, thinLenses, capLenses, lensTotal } from './cycles-count.js
 import { solveBloom, bloomColor } from './cycles-bloom.js';
 import { solveGesture, echoColors, windowColors } from './cycles-gestures.js';
 import { solveMinimal, minimalColors } from './cycles-minimal.js';
+import { firmUp } from './cycles-joins.js';
+export { firmUp };
 export { COUNT_MODES, capLenses, lensTotal };
 export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES, STATEMENT_MODES, WIND_MODES };
 
@@ -305,11 +307,11 @@ export function roleOrderViolations(s) {
  * from seeds derived from `seed` and the closest one is kept - deterministic, so
  * the same seed + style always gives the same sculpture.
  */
-export function generateStyled(engine, baseOpts, style, candidates = 8) {
+function styledPiece(engine, baseOpts, style, candidates = 8) {
     // glitch dice: roll the extra changes, generate with them, keep the dial setting on the result
     if (style.glitch && style.glitch !== 'off' && GLITCH_LEVELS[style.glitch]) {
         const g = rollGlitch(style, baseOpts.seed);
-        const s = generateStyled(engine, baseOpts, g.style, candidates);
+        const s = styledPiece(engine, baseOpts, g.style, candidates);
         s.glitched = g.changes;
         s.glitchStyle = { ...(s.style || g.style) };     // what was actually built
         s.style = { ...style };                          // menus keep the dial (seed + dial reproduce it)
@@ -337,7 +339,7 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     // Bloom, Echo and Window solve the whole piece at once; if it can't (fewer than 3 layers, or no room), the homebase layout is used
     if (isWhole(style.layout)) {
         const b = lc === 3 ? wholeSculpture(engine, baseOpts, style, { ws, zone, wind, n, target }) : null;
-        const s = b || generateStyled(engine, baseOpts, { ...style, layout: 'homebase' }, candidates);
+        const s = b || styledPiece(engine, baseOpts, { ...style, layout: 'homebase' }, candidates);
         s.style = { ...style0 };
         if (!b) s.styleFallback = { ...style0 };
         return s;
@@ -439,11 +441,11 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const plainZone = { ...plain, zone: style.zone || 'none', statement: wantStatement ? style.statement : 'none', legs: centipede ? style.legs : 'classic', ...(wind ? { wind: style.wind } : {}) };
         const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
         if ((zone || wantStatement || centipede || wind) && !same(style, plainZone)) {
-            const s = generateStyled(engine, baseOpts, plainZone, candidates);
+            const s = styledPiece(engine, baseOpts, plainZone, candidates);
             if (!s.styleFallback) { s.styleFallback = { ...style0 }; return s; }
         }
         if (!isPlain) {
-            const s = generateStyled(engine, baseOpts, plain, candidates);
+            const s = styledPiece(engine, baseOpts, plain, candidates);
             s.styleFallback = { ...style0 };
             return s;
         }
@@ -460,6 +462,25 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     return s;
 }
 
+/**
+ * style.joins = 'firm' (every new piece since 2026-12-27; rule 33): no more than one layer hangs together by a lone wide U.
+ * A layer that does gets a second connection; if there is no room for one, the seed's next version is used instead.
+ */
+export function generateStyled(engine, baseOpts, style, candidates = 8) {
+    const s = styledPiece(engine, baseOpts, style, candidates);
+    if (style.joins !== 'firm' || firmUp(s)) return s;
+    for (let k = 1; k <= 16; k++) {
+        const seed = hash32(baseOpts.seed, 51000 + k), t = styledPiece(engine, { ...baseOpts, seed }, style, candidates);
+        if (t.styleFallback && !s.styleFallback) continue;
+        if (t.layers.some(l => l.failed) || !firmUp(t)) continue;
+        if (!COLOR_PLANS[style.color] || !COLOR_PLANS[style.color].layers) dealPalette(engine, t, pickPalette(engine, baseOpts.seed), baseOpts.seed, baseOpts.palettes || []);
+        t.seed = baseOpts.seed;            // the seed you typed reproduces this version
+        t.version = k + 1;
+        return t;
+    }
+    return s;
+}
+
 // a style without lensScale and without new keys left at their defaults (so
 // older styles compare the same as before)
 function norm(st) {
@@ -468,6 +489,7 @@ function norm(st) {
     if (!o.wind || o.wind === 'none') delete o.wind;
     if (!o.glitch || o.glitch === 'off') delete o.glitch;
     delete o.count;                                      // every fallback keeps it, so it never differs
+    delete o.joins;                                      // applied after everything else (generateStyled)
     return o;
 }
 
