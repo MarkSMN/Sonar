@@ -56,7 +56,7 @@ export function applyStatement(engine, s, mode, seed, { layout = 'homebase', ord
         const kind = layout !== 'homebase' ? KIND_OF[old.strategy] : null;
         for (let t = 0; t < 30; t++) {
             const o = {
-                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone,
+                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone, wind: s.wind, layerCount: s.layers.length,
                 seed: (seed * 37 + li * 6151 + t * 92821) >>> 0, sculptureSeed: seed, variant: li + Math.floor(t / 10),
                 colors: old.colorsHint || colors, lensScale: old.lensScale || s.lensScale || 1, index: li,
                 statement: { anchor: (anchor + Math.floor(t / 10)) % s.anchors.length, R },

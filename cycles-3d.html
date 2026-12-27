@@ -116,7 +116,7 @@
 </head>
 <body>
 <div id="view">
-    <div id="hud"><div class="title">CYCLES 3D</div><div id="hudInfo"></div></div>
+    <div id="hud"><div class="title">CYCLES 3D</div><div id="hudInfo"></div><div id="hudBusy"></div></div>
     <div id="autoBadge">AUTO</div>
     <div id="toast"></div>
     <div id="stillHint">RENDERED · DRAG TO ORBIT</div>
@@ -141,7 +141,7 @@
             <button id="btnRecolor" title="P - same composition, a new palette (the 2D builder's P key)">Recolor (P)</button>
             <button id="btnSheet" title="G - 12 new sculptures at once; click one to open it">Contact sheet (G)</button>
             <button id="btnColorways" title="C - this piece in 12 colorways (same shape); for choosing an edition's colors">Colorways (C)</button>
-            <button id="btnNeighbors" title="N - 12 close relatives of this piece: same anchors and style, one or two frames kept">Neighbors (N)</button>
+            <button id="btnNeighbors" title="N - 12 close relatives of this piece: same anchors and style, one or two frames kept (Echo keeps its figure, Window its opening)">Neighbors (N)</button>
             <button id="btnBack" title="Left arrow">← Back</button>
             <button id="btnFwd" title="Right arrow">Forward →</button>
         </div>
@@ -200,6 +200,19 @@
             <label>Statement</label>
             <select class="grow" id="styleStatement" title="One big lens (110-180 mm across) placed first, on a pole or touching an anchor; the clusters grow around it"></select>
         </div>
+        <div class="row">
+            <label>Layers</label>
+            <select class="grow" id="styleLayers" title="Each layer its own personality: its own layout and lens size (replaces Depth and Layout)"></select>
+        </div>
+        <div class="row">
+            <label>Wind</label>
+            <select class="grow" id="styleWind" title="One wind direction per piece: the front layer gathers upwind, the back layer is blown downwind"></select>
+        </div>
+        <div class="row">
+            <label>Glitch</label>
+            <select class="grow" id="styleGlitch" title="How weird to get: each seed rolls a few extra style changes on top of the menus"></select>
+        </div>
+        <div class="help" id="glitchInfo"></div>
         <div id="zoneView" title="Front view: the keep-out zone (hatched) and every layer's lenses"></div>
         <div class="help" id="styleHelp"></div>
         <div class="help" id="frontInfo" style="margin-top:4px"></div>
@@ -214,7 +227,11 @@
             <select class="grow" id="workspace"></select>
         </div>
         <div class="row">
-            <label>Lens scale</label>
+            <label>Lens count</label>
+            <select class="grow" id="styleCount" title="Up to 18: fuller pieces are thinned, mostly the smallest lenses first, each to its own number from 9 to 18. Sparse and Medium go further. Desktop starts on Sparse. Shuffle leaves this alone."></select>
+        </div>
+        <div class="row">
+            <label title="Follows the size: 250 = 100%, Desktop 60% (75% when Sparse), Tall and Wide 70%. Move it to choose your own; changing the size brings the default back.">Lens scale</label>
             <input class="grow" type="range" id="lensScale" min="30" max="150" step="5" value="100">
             <span class="val" id="lensScaleVal">100%</span>
         </div>
@@ -348,6 +365,7 @@ import { createCyclesEngine } from './js/cycles-engine.js';
 import * as P from './js/cycles-parts.js';
 import * as S from './js/cycles-styles.js';
 import * as Z from './js/cycles-zones.js';
+import * as Wd from './js/cycles-wind.js';
 import * as Br from './js/cycles-breed.js';
 
 const D = P.DIMS;
@@ -360,6 +378,8 @@ const state = {
     seed: 0,
     workspace: 'square',
     lensScale: 1,
+    countAuto: true,       // the lens count follows the size (Desktop: Sparse) until it is picked
+    lensAuto: true,        // the lens scale follows the size (autoLens) until the slider is moved
     layerCount: 3,
     samePalette: false,
     strategies: [null, null, null],
@@ -377,7 +397,7 @@ const state = {
     turntable: false, darkBg: false, backdrop: 'studio',
     auto: false, autoSecs: 4,
     shuffleStyle: true,
-    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none' },   // js/cycles-styles.js, js/cycles-structure.js
+    style: { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none', layers: 'same', wind: 'none', glitch: 'off', count: 'capped' },   // js/cycles-styles.js, js/cycles-structure.js
 };
 const FRAME_SCHEMES = {
     bone: ['#EDEAE3', '#EDEAE3', '#EDEAE3'],
@@ -936,10 +956,34 @@ function frameCamera(mode = 'angle') {
 }
 
 // ------------------------------------------------------------------ generation
+// Lens scale that keeps the 250 x 250 proportions in every size (measured 2026-12-26:
+// lens radius and lens area as a share of the piece). Simple and Hub already shrink
+// their lenses with the width, so they only need it in Wide.
+const LENS_DEFAULTS = {
+    square:  { lens: 1,   fitted: 1,   bloom: 1 },
+    desktop: { lens: 0.6, fitted: 1, bloom: 0.7, sparse: 0.75, count: 'sparse' },     // fewer, larger lenses: the 2.4 mm frames weigh more here
+    tall:    { lens: 0.7, fitted: 1,   bloom: 0.8 },
+    wide:    { lens: 0.7, fitted: 0.7, bloom: 0.6 },
+};
+function autoLens(workspace, style, seed) {
+    const d = LENS_DEFAULTS[workspace] || LENS_DEFAULTS.square;
+    const st = style.glitch && style.glitch !== 'off' && seed ? S.rollGlitch(style, seed).style : style;   // Glitch may roll the layout
+    const fitted = (!st.layers || st.layers === 'same') && (st.layout === 'simple' || st.layout === 'hub');
+    if ((!st.layers || st.layers === 'same') && S.isWhole(st.layout)) return d.bloom;
+    return fitted ? d.fitted : st.count === 'sparse' && d.sparse ? d.sparse : d.lens;
+}
+function syncLens() { const v = Math.round(state.lensScale * 100); $('lensScale').value = v; $('lensScaleVal').textContent = v + '%'; }
 function styleHash(s) {
+    // size and lens scale only when they aren't the usual 250 x 250 at 100%
+    const lens = Math.round((s.lensScale || 1) * 100);
+    return styleHashBase(s) + (s.workspace && s.workspace !== 'square' ? `&size=${s.workspace}` : '') + (lens !== 100 || (s.workspace && s.workspace !== 'square') ? `&lens=${lens}` : '')
+        + (s.style && s.style.count && s.style.count !== 'full' ? `&count=${s.style.count}` : '');
+}
+function styleHashBase(s) {
     const st = s.style;
-    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none') || (st.zone && st.zone !== 'none') || (st.statement && st.statement !== 'none'))
-        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` + (st.zone && st.zone !== 'none' ? `&zone=${st.zone}` : '') + (st.statement && st.statement !== 'none' ? `&statement=${st.statement}` : '') : '');
+    return `seed=${s.seed}` + (s.recolor ? `&recolor=${s.recolor}` : '') + (st && (st.depth !== 'random' || st.color !== 'palette' || st.overlap !== 'any' || (st.legs && st.legs !== 'classic') || (st.anchors && st.anchors !== 'classic') || (st.spread && st.spread !== 'classic') || (st.layout && st.layout !== 'homebase') || (st.suspend && st.suspend !== 'none') || (st.zone && st.zone !== 'none') || (st.statement && st.statement !== 'none') || (st.layers && st.layers !== 'same') || (st.wind && st.wind !== 'none') || (st.glitch && st.glitch !== 'off'))
+        ? `&depth=${st.depth}&color=${st.color}&overlap=${st.overlap}&legs=${st.legs || 'classic'}&anchors=${st.anchors || 'classic'}&spread=${st.spread || 'classic'}&layout=${st.layout || 'homebase'}&suspend=${st.suspend || 'none'}` + (st.zone && st.zone !== 'none' ? `&zone=${st.zone}` : '') + (st.statement && st.statement !== 'none' ? `&statement=${st.statement}` : '')
+        + (st.layers && st.layers !== 'same' ? `&layers=${st.layers}` : '') + (st.wind && st.wind !== 'none' ? `&wind=${st.wind}` : '') + (st.glitch && st.glitch !== 'off' ? `&glitch=${st.glitch}` : '') : '');
 }
 function readStyleHash() {
     const get = (k) => (location.hash.match(new RegExp(`[#&]${k}=([\\w]+)`)) || [])[1];
@@ -953,6 +997,27 @@ function readStyleHash() {
     if (S.SUSPEND_MODES[get('suspend')]) state.style.suspend = get('suspend');
     if (S.ZONE_MODES[get('zone')]) state.style.zone = get('zone');
     if (S.STATEMENT_MODES[get('statement')]) state.style.statement = get('statement');
+    if (S.LAYER_MODES[get('layers')]) state.style.layers = get('layers');
+    if (S.WIND_MODES[get('wind')]) state.style.wind = get('wind');
+    if (S.GLITCH_LEVELS[get('glitch')]) state.style.glitch = get('glitch');
+    // a link without a count was made before the lens cap: show that piece as it was
+    if (S.COUNT_MODES[get('count')]) { state.style.count = get('count'); state.countAuto = get('count') === 'capped'; }
+    else if (get('seed')) state.style.count = 'full';
+    if (engine.WORKSPACES[get('size')]) { state.workspace = get('size'); $('workspace').value = state.workspace; }
+    const lens = +get('lens');
+    if (lens >= 30 && lens <= 150) {
+        state.lensScale = lens / 100;
+        state.lensAuto = Math.abs(state.lensScale - autoLens(state.workspace, state.style, parseInt(get('seed'), 10))) < 0.001;
+        syncLens();
+    }
+}
+// What Layers / Wind / Glitch did to this piece (one line under the menus)
+function freakLine(s) {
+    const out = [];
+    if (s.glitched && s.glitched.length) out.push(`<b>Glitch rolled:</b> ${s.glitched.map(([k, v]) => `${k} ${v}`).join(' · ')}`);
+    if (s.layerKinds) out.push(`<b>Layers:</b> ${S.layerPlanLabel(s.layerKinds)}`);
+    if (s.wind) out.push(`<b>Wind:</b> ${s.wind.label} · back layer ${Math.round(Wd.windDrift(s))} mm downwind of the front`);
+    return out.join('<br>');
 }
 // Front view of the keep-out zone (hatched) with every layer's lenses - only
 // while the sculpture has a zone. Not part of any render or PNG.
@@ -995,7 +1060,7 @@ function drawFootprint() {
 function styleHelpText() {
     const d = S.DEPTH_PLANS[state.style.depth], c = S.COLOR_PLANS[state.style.color];
     const lines = [];
-    if (state.style.depth !== 'random') lines.push(`<b>${d.name}:</b> ${d.help} A lens strategy you pick on a layer below overrides its role.`);
+    if (!wholeOn() && state.style.depth !== 'random') lines.push(`<b>${d.name}:</b> ${d.help} A lens strategy you pick on a layer below overrides its role.`);
     if (state.style.color !== 'palette') lines.push(`<b>${c.name}:</b> ${c.help} (Replaces the layer palettes below.)`);
     if (state.style.overlap !== 'any') lines.push('Picks the closest of 8 candidates to the overlap target (same seed, same pick).');
     const LH = {
@@ -1005,30 +1070,43 @@ function styleHelpText() {
         mix: 'each layer gets Drift, Constellation or Orbit.',
         simple: '2-3 large lenses per layer and no small ones, like the original desktop pieces.',
         hub: 'one big lens in one layer touches all 3 anchors; the other layers are Simple.',
+        echo: 'one figure, a large lens with one to three small ones on its rim, repeated in all three layers. It slides, swings around an anchor, or grows from front to back, so the overlaps do the color mixing. No straight leg runs more than 76 mm unbraced. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
+        window: 'lenses gather around one round opening, and each layer carries its own part of the ring. No lens, leg or anchor crosses the opening. Sometimes the ring itself is left open on one side. No straight leg runs more than 76 mm unbraced. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
+        bloom: 'a tight heap of very different sizes with one small lens, the bloom, floating off the top. Its stem runs up along the side of another lens. Blooms are 38 mm across or less on a stem under 38 mm, and no straight leg runs more than 76 mm unbraced. It places its own anchors and legs, so Depth, Spread, Anchors, Legs, Suspended and Statement are left out. Needs 3 layers.',
     };
-    if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]} Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)`);
-    if (state.style.statement && state.style.statement !== 'none') lines.push(['simple', 'hub', 'orbit'].includes(state.style.layout)
+    if (state.style.layout !== 'homebase') lines.push(`<b>${S.LAYOUTS[state.style.layout].name.split(' (')[0]}:</b> ${LH[state.style.layout]}${S.isWhole(state.style.layout) ? '' : ' Every lens is still tangent to an anchor or another lens, or hangs on a pole. (Replaces the Anchors setting.)'}`);
+    if (state.style.statement && state.style.statement !== 'none' && !wholeOn()) lines.push(['simple', 'hub', 'orbit'].includes(state.style.layout)
         ? `<b>Statement lens:</b> ${S.LAYOUTS[state.style.layout].name.split(' (')[0]} already has big lenses, so this setting is left out here.`
         : `<b>Statement lens:</b> ${state.style.statement === 'each' ? 'every layer gets' : 'one layer gets'} a big lens (110-180 mm across), placed first on a pole above an anchor or touching one; the layer's clusters, bridges and legs grow around it. ${state.style.statement === 'each' ? 'Each sits at a different anchor.' : ''}`);
     if (state.style.zone && state.style.zone !== 'none') lines.push(`<b>Keep-out zone:</b> one area of the square, the same in all 3 layers, where no lens or anchor may go (not even partly), so the piece leans away from it. Legs and bridges may still cross it to reach the floor. Shown hatched in the small front view below; never on the model or in renders.`);
-    if (state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
-    if (state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
-    if (state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
-    if (state.style.legs === 'centipede') lines.push(`<b>Centipede:</b> only straight legs (single, double, left or right), on 75-100% of the lenses - no curved legs, no bridges. The outermost lenses never get a leg on their outside edge (no boxy outline); their legs step in. Long legs run through the lenses below them. Layouts that need bridges to join their clusters (Drift, Constellation, Orbit, Mix) often can't do this; then the homebase strategies are used, with Centipede kept.`);
-    else if (state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
+    if (state.style.layers && state.style.layers !== 'same') lines.push(`<b>Layers ${state.style.layers === 'wild' ? 'Wild' : 'Mixed'}:</b> every layer gets its own personality - its own layout (Homebase, Drift, Constellation, Orbit or Simple, never twice) and its own lens size${state.style.layers === 'wild' ? ', pushed to extremes (tiny 50% next to giant 145%), and one layer that can stand without bridges gets Centipede legs' : ''}. Replaces the Depth and Layout settings. With Legs: Centipede, every layer is Homebase or Simple (the others need bridges).`);
+    if (state.style.wind && state.style.wind !== 'none') lines.push(`<b>Wind:</b> one direction per piece (mostly sideways, sometimes rising). The front layer gathers upwind, the back layer is blown downwind, the middle sits between - a soft push, so a lens can still land anywhere, and every layer still reaches all 3 anchors. ${state.style.wind === 'gale' ? 'Gale keeps the most blown of 12 tries.' : 'Breeze keeps the most blown of 4 tries.'}`);
+    if (state.style.glitch && state.style.glitch !== 'off') lines.push(`<b>Glitch ${S.GLITCH_LEVELS[state.style.glitch].name.split(' (')[0]}:</b> each seed rolls ${S.GLITCH_LEVELS[state.style.glitch].n.join('-')} extra changes on top of these menus (layers, wind, keep-out, statement, centipede, spread, layout, suspended, poles, color, depth). The same seed always rolls the same changes; what it rolled is listed under the menus. Shuffle leaves this dial alone.`);
+    if (!wholeOn() && state.style.suspend !== 'none') lines.push(`<b>Suspended lenses:</b> lenses touching no other lens or anchor, held only by the structure - a leg running through them or along their frame, cradled between the drops of a U, or on a single bridge. Placed last; any that would break a rule are left out.`);
+    if (!wholeOn() && state.style.spread !== 'classic') lines.push(`<b>${S.SPREAD_MODES[state.style.spread].name}:</b> the three anchors are placed far apart, so each one's lenses (or pole) get their own room. Locked layers keep their anchors.`);
+    if (!wholeOn() && state.style.anchors !== 'classic') lines.push(`<b>${S.ANCHOR_MODES[state.style.anchors].name}:</b> a pole layer hangs lenses above anchors so that one of the lens's own legs drops through the anchor to the floor - that leg holds the lens and attaches the anchor. Other anchors get one tangent lens, then a few lenses grow from those.`);
+    if (!wholeOn() && state.style.legs === 'centipede') lines.push(`<b>Centipede:</b> only straight legs (single, double, left or right), on 75-100% of the lenses - no curved legs, no bridges. The outermost lenses never get a leg on their outside edge (no boxy outline); their legs step in. Long legs run through the lenses below them. Layouts that need bridges to join their clusters (Drift, Constellation, Orbit, Mix) often can't do this; then the homebase strategies are used, with Centipede kept.`);
+    else if (!wholeOn() && state.style.legs !== 'classic') lines.push(`<b>${S.LEG_MODES[state.style.legs].name}:</b> legs, curved legs and bridges are removed one at a time in a random order, as long as the front and back layers keep a foot, every part without a foot hangs on all 3 rods, and the whole piece stays balanced over its feet.`);
     return lines.join('<br>') || 'Random: every layer is generated on its own.';
 }
 function randomSeed() { return 1 + Math.floor(Math.random() * 2_000_000_000); }
+// seeds for new pieces and recolors: one-color results are rare (js/cycles-styles.js drawColorful)
+function newSeed(style = state.style) { return S.drawColorful(Math.random, randomSeed, (n) => S.oneHue(engine, style, n)); }
+function newRecolor() { return S.drawColorful(Math.random, randomSeed, (n) => S.oneHueRecolor(engine, n)); }
 
+// Looking at an older piece sets Lens count to No limit (that is how it was made). The next
+// new piece goes back to the size's own count, unless No limit was picked in the menu.
+function newCount() { return state.countAuto && state.style.count === 'full' ? (LENS_DEFAULTS[state.workspace] || {}).count || 'capped' : state.style.count || 'full'; }
 // Shuffle: a random value for every Style menu, and every unlocked layer's lens
 // strategy, legs and palette back to Random. Workspace, lens scale, layer count
 // and the Look settings are left alone.
 function shuffleStyle() {
     const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
     state.style = {
-        depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS),
+        depth: pick(S.DEPTH_PLANS), color: S.pickColorPlan(Math.random), overlap: pick(S.OVERLAP_TARGETS),
         layout: pick(S.LAYOUTS), spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES),
         suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement(),
+        layers: pickLayers(), wind: pickWind(), glitch: state.style.glitch || 'off', count: newCount(),     // the Glitch dial stays where you set it
     };
     for (let i = 0; i < MAX_LAYERS; i++) {
         if (state.locked[i]) continue;
@@ -1039,7 +1117,7 @@ function shuffleStyle() {
     syncStyleControls();
 }
 // Same shape, new colors. A copy goes into history (Back restores the old colors).
-function recolor(n = randomSeed()) {
+function recolor(n = newRecolor()) {
     if (!sculpture) return;
     const s = JSON.parse(JSON.stringify(sculpture));
     S.recolorSculpture(engine, s, n, { palettes: state.palettes, locked: state.locked, samePalette: state.samePalette });
@@ -1051,13 +1129,18 @@ function genOpts(seed) {
         seed, layerCount: state.layerCount, workspace: state.workspace, lensScale: state.lensScale,
         strategies: [null, null, null], legStrategies: [null, null, null], palettes: [null, null, null],
         accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
+        capNew: newCount() !== 'full',                    // bred pieces and neighbors follow the lens cap too
     };
 }
 function randomStyle() {
     const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
-    return { depth: pick(S.DEPTH_PLANS), color: pick(S.COLOR_PLANS), overlap: pick(S.OVERLAP_TARGETS), layout: pick(S.LAYOUTS),
-             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement() };
+    return { depth: pick(S.DEPTH_PLANS), color: S.pickColorPlan(Math.random), overlap: pick(S.OVERLAP_TARGETS), layout: pick(S.LAYOUTS),
+             spread: pick(S.SPREAD_MODES), anchors: pick(S.ANCHOR_MODES), legs: pick(S.LEG_MODES), suspend: pick(S.SUSPEND_MODES), zone: pickZone(), statement: pickStatement(),
+             layers: pickLayers(), wind: pickWind(), glitch: state.style.glitch || 'off', count: newCount() };
 }
+// per-layer personalities and wind: often, not always (plain pieces still come up)
+function pickLayers() { const u = Math.random(); return u < 0.25 ? 'mixed' : u < 0.4 ? 'wild' : 'same'; }
+function pickWind() { const u = Math.random(); return u < 0.25 ? 'breeze' : u < 0.4 ? 'gale' : 'none'; }
 // a statement lens: one in a piece now and then, one per layer more rarely
 function pickStatement() { const u = Math.random(); return u < 0.3 ? 'one' : u < 0.45 ? 'each' : 'none'; }
 // a keep-out zone about half the time (so open squares still come up)
@@ -1089,7 +1172,9 @@ async function openSheet(title, make) {
     for (let i = 0; i < 12; i++) {
         await new Promise(r => setTimeout(r, 0));                   // let each thumbnail paint as it lands
         if (run !== sheetRun) return;                                // a newer sheet replaced this one
-        const s = make(i);
+        let s;
+        try { s = await make(i); } catch (err) { if (err.replaced) return; console.error(err); s = null; }
+        if (run !== sheetRun) return;
         if (!s) { grid.children[i].innerHTML = '<span class="wait">none found - try Another sheet</span>'; continue; }
         sheetItems[i] = s;
         const st = s.style || {};
@@ -1098,11 +1183,12 @@ async function openSheet(title, make) {
     }
     if (stillOn) showStill();
 }
-function closeSheet() { sheetRun++; $('sheet').classList.remove('on'); if (state.renderedView && sculpture) showStill(); }
+function closeSheet() { sheetRun++; sheetLane.cancel(); $('sheet').classList.remove('on'); if (state.renderedView && sculpture) showStill(); }
 function freshSheet() {
     openSheet('Contact sheet: 12 new sculptures' + (state.shuffleStyle ? ' (shuffled styles)' : ''), () => {
-        const st = state.shuffleStyle ? randomStyle() : { ...state.style };
-        return S.generateStyled(engine, genOpts(randomSeed()), { ...st, lensScale: state.lensScale });
+        const st = state.shuffleStyle ? randomStyle() : { ...state.style, count: newCount() };
+        const seed = newSeed(st), lensScale = state.lensAuto ? autoLens(state.workspace, st, seed) : state.lensScale;
+        return sheetLane.run({ kind: 'generate', opts: { ...plainOpts(genOpts(seed)), lensScale }, style: { ...st, lensScale } });
     });
 }
 function breedSheet() {
@@ -1110,7 +1196,7 @@ function breedSheet() {
     if (!favs.length) return;
     const A = P.sculptureFromJSON(favs[0].json);
     const B = favs[1] ? P.sculptureFromJSON(favs[1].json) : sculpture;
-    openSheet(`Offspring of ${A.seed} × ${B.seed}`, () => Br.breed(engine, A, B, randomSeed(), genOpts(0)));
+    openSheet(`Offspring of ${A.seed} × ${B.seed}`, () => sheetLane.run({ kind: 'breed', A, B, seed: randomSeed(), opts: plainOpts(genOpts(0)) }));
 }
 // Colorways: the piece on screen in 12 colorways, same shape. Cell 1 is as it is;
 // the others are recolors (the P key's rules), each with a palette not used yet.
@@ -1126,15 +1212,15 @@ function colorwaySheet() {
             s.sheetLabel = `as is · ${nameOf(s)}`;
             return s;
         }
-        let s = null;
+        let s = null, fresh = false;                            // 9 colorings are not one color; the rest are new deals of those
         for (let t = 0; t < 40; t++) {
             const c = JSON.parse(JSON.stringify(base));
-            S.recolorSculpture(engine, c, randomSeed(), { palettes: state.palettes, locked: state.locked, samePalette: state.samePalette });
+            S.recolorSculpture(engine, c, newRecolor(), { palettes: state.palettes, locked: state.locked, samePalette: state.samePalette });
             const key = c.palette || c.recolorPlan;
             s = c;
-            if (!seen.has(key)) { seen.add(key); break; }
+            if (!seen.has(key)) { seen.add(key); fresh = true; break; }
         }
-        s.sheetLabel = nameOf(s);
+        s.sheetLabel = nameOf(s) + (fresh ? '' : ' · dealt again');
         return s;
     });
 }
@@ -1143,15 +1229,17 @@ function neighborSheet() {
     if (!sculpture) return;
     const A = JSON.parse(JSON.stringify(sculpture));
     if (!A.style) A.style = { ...state.style };
-    openSheet(`Neighbors of ${A.seed}: same anchors and style, one or two frames kept`, () => {
-        const s = Br.neighbor(engine, A, randomSeed(), genOpts(0));
-        if (s) s.sheetLabel = `keeps frame ${s.keptFrames.join('+')}${s.changed ? ' · ' + s.changed : ''}`;
+    const keeps = A.layers.length !== 3 ? '' : A.layout === 'window' && A.opening ? 'same opening, a new ring around it' : A.layout === 'echo' && Br.echoFigure(A) ? 'same figure, repeated another way' : '';
+    openSheet(`Neighbors of ${A.seed}: ${keeps || 'same anchors and style, one or two frames kept'}`, async () => {
+        const s = await sheetLane.run({ kind: 'neighbor', A, seed: randomSeed(), opts: plainOpts(genOpts(0)) });
+        if (s) s.sheetLabel = s.keptIdea ? s.keptIdea : `keeps frame ${s.keptFrames.join('+')}${s.changed ? ' · ' + s.changed : ''}`;
         return s;
     });
 }
 function newSculpture() {
     if (state.shuffleStyle) shuffleStyle();
-    generate(randomSeed());
+    state.style.count = newCount(); syncStyleControls();
+    generate(newSeed());
 }
 
 function paletteChoices() {
@@ -1160,7 +1248,67 @@ function paletteChoices() {
     return [p, p, p];
 }
 
-function generate(seed, { pushHistory = true } = {}) {
+// ------------------------------------------------------------------ background generation
+// Generating runs in a worker (js/builder-worker.js) so a hard seed never freezes
+// the page. Two lanes: the main view and the sheets. A newer request on a lane
+// replaces the one still running (its worker is stopped). If workers aren't
+// available the old way (on the page) is used.
+class Lane {
+    constructor() { this.w = null; this.pending = null; this.n = 0; this.inline = false; }
+    get busy() { return !!this.pending; }
+    start() {
+        this.w = new Worker(new URL('./js/builder-worker.js', location.href), { type: 'module' });
+        this.w.onmessage = (e) => {
+            const p = this.pending;
+            if (!p || e.data.id !== p.id) return;
+            this.pending = null;
+            if (e.data.error) p.reject(new Error(e.data.error)); else p.resolve(e.data.s);
+        };
+        this.w.onerror = (e) => {            // e.g. the worker could not load: fall back to the page
+            e.preventDefault();
+            const p = this.pending; this.pending = null; this.inline = true;
+            if (this.w) this.w.terminate(); this.w = null;
+            if (p) p.resolve(runInline(p.msg));
+        };
+    }
+    run(msg) {
+        if (this.pending) this.cancel();
+        if (this.inline) return Promise.resolve(runInline(msg));
+        try { if (!this.w) this.start(); } catch (err) { this.inline = true; return Promise.resolve(runInline(msg)); }
+        const id = ++this.n;
+        return new Promise((resolve, reject) => { this.pending = { id, resolve, reject, msg }; this.w.postMessage({ ...msg, id }); });
+    }
+    cancel() {
+        if (this.w) this.w.terminate();
+        this.w = null;
+        const p = this.pending; this.pending = null;
+        if (p) p.reject(Object.assign(new Error('replaced'), { replaced: true }));
+    }
+}
+function runInline(m) {
+    const opts = { ...m.opts, accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY) };
+    const s = m.kind === 'generate' ? S.generateStyled(engine, opts, m.style)
+        : m.kind === 'breed' ? Br.breed(engine, m.A, m.B, m.seed, opts) : Br.neighbor(engine, m.A, m.seed, opts);
+    if (s && !s.front) s.front = S.frontStats(s);
+    return s;
+}
+const genLane = new Lane(), sheetLane = new Lane();
+const plainOpts = (o) => { const { accept, ...rest } = o; return rest; };     // functions can't go to a worker
+// a timer in the corner while the main view is generating
+let busyTimer = null;
+function showBusy(on, t0) {
+    clearInterval(busyTimer);
+    const el = $('hudBusy');
+    if (!on) { el.textContent = ''; return; }
+    const tick = () => {
+        const sec = (performance.now() - t0) / 1000;
+        el.textContent = sec < 0.4 ? '' : `generating… ${sec.toFixed(1)}s${sec > 3 ? ' · a hard one - still trying every rule (Space for another)' : ''}`;
+    };
+    tick(); busyTimer = setInterval(tick, 100);
+}
+
+async function generate(seed, { pushHistory = true } = {}) {
+    if (state.lensAuto) { state.lensScale = autoLens(state.workspace, state.style, seed); syncLens(); }
     const prev = sculpture;
     const anyLocked = prev && state.locked.slice(0, state.layerCount).some(Boolean) && prev.layers.length === state.layerCount && prev.workspace === state.workspace;
     const t0 = performance.now();
@@ -1174,16 +1322,32 @@ function generate(seed, { pushHistory = true } = {}) {
         palettes: paletteChoices(),
         anchors: anyLocked ? prev.anchors : undefined,
         zone: anyLocked && prev.zone ? prev.zone : undefined,     // locked layers keep their keep-out zone
-        accept: (layer, anchors, groundY) => P.checkLayer(layer, anchors, groundY),
+        wind: anyLocked && prev.wind ? prev.wind : undefined,     // and their wind
+        opening: anyLocked && prev.opening && state.style.layout === 'window' ? prev.opening : undefined,     // and their window
     };
-    const st = state.style;
+    const st = { ...state.style };
     // locked layers are swapped in afterwards, so prune only after that (and leave them alone)
-    const s = S.generateStyled(engine, opts, { ...st, legs: anyLocked ? 'classic' : st.legs, lensScale: state.lensScale });
-    if (!s.front) s.front = S.frontStats(s);
+    showBusy(true, t0);
+    let s;
+    try {
+        s = await genLane.run({ kind: 'generate', opts: JSON.parse(JSON.stringify(opts)), style: { ...st, legs: anyLocked ? 'classic' : st.legs, lensScale: state.lensScale } });
+    } catch (err) {
+        if (err.replaced) return;                                  // a newer request took over
+        showBusy(false);
+        console.error(err);
+        return;
+    }
+    showBusy(false);
     if (anyLocked) {
         const frozen = [];
         state.locked.forEach((lk, i) => { if (lk && i < s.layers.length) { s.layers[i] = JSON.parse(JSON.stringify(prev.layers[i])); frozen.push(i); } });
         s.lockedFrom = prev.seed;
+        const max = (S.COUNT_MODES[st.count] || {}).max;
+        if (max && S.lensTotal(s) > max) {                          // the new layers make room for the locked ones
+            const t = JSON.parse(JSON.stringify(s));
+            S.capLenses(engine, t, max, seed, { frozen, done: true });
+            if (P.checkSculpture(t).ok) s.layers = t.layers;
+        }
         S.applyLegMode(s, st.legs, seed, frozen);
         s.style = { ...s.style, legs: st.legs };
     }
@@ -1196,13 +1360,20 @@ function setSculpture(s, { pushHistory = true, reframe = false } = {}) {
     sculpture = s;
     analysis = P.checkSculpture(s);
     if (s.style) {
-        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES, zone: S.ZONE_MODES, statement: S.STATEMENT_MODES };
+        const OPTS = { depth: S.DEPTH_PLANS, color: S.COLOR_PLANS, overlap: S.OVERLAP_TARGETS, legs: S.LEG_MODES, anchors: S.ANCHOR_MODES, spread: S.SPREAD_MODES, layout: S.LAYOUTS, suspend: S.SUSPEND_MODES, zone: S.ZONE_MODES, statement: S.STATEMENT_MODES, layers: S.LAYER_MODES, wind: S.WIND_MODES, glitch: S.GLITCH_LEVELS, count: S.COUNT_MODES };
         for (const [k, o] of Object.entries(OPTS)) if (o[s.style[k]]) state.style[k] = s.style[k];
         if (!s.style.zone) state.style.zone = 'none';
         if (!s.style.statement) state.style.statement = 'none';
+        if (!s.style.layers) state.style.layers = 'same';
+        if (!s.style.wind) state.style.wind = 'none';
+        if (!s.style.count) state.style.count = 'full';
+        if (!s.style.glitch) state.style.glitch = 'off';
         if ($('styleDepth')) syncStyleControls();
     }
     state.seed = s.seed;
+    // size and lens scale show the piece on screen (Back, favorites, loaded files)
+    if (engine.WORKSPACES[s.workspace]) { state.workspace = s.workspace; $('workspace').value = s.workspace; }
+    state.lensScale = s.lensScale || 1; syncLens();
     if (pushHistory) {
         history.splice(historyIndex + 1);
         history.push(s);
@@ -1303,12 +1474,14 @@ function updateInfo() {
         (analysis.ok ? 'structure ✓ every rule' : `<span style="color:#d33">structure ⚠ ${analysis.zone ? analysis.zone + ' in the keep-out zone' : 'see layer cards'}</span>`) +
         ` · gap ${state.layerGap.toFixed(2)}mm · rod ${((sculpture.layers.length - 1) * layerPitch() + D.frameHeight).toFixed(1)}mm`;
     drawFootprint();
-    if (sculpture.styleFallback) $('styleHelp').innerHTML = `<b style="color:#d33">No valid sculpture with this style for seed ${sculpture.seed}</b> after 32 tries - showing the plain version${(() => { const st = sculpture.style || {}, k = [];
-        if (st.zone && st.zone !== 'none') k.push('keep-out zone'); if (st.statement && st.statement !== 'none') k.push('statement lens'); if (st.legs === 'centipede') k.push('Centipede legs');
+    if (sculpture.styleFallback && sculpture.style && S.isWhole(sculpture.style.layout) && wholeOn()) $('styleHelp').innerHTML = `<b style="color:#d33">${sculpture.layers.length < 3 ? `${S.LAYOUTS[sculpture.style.layout].name.split(' (')[0]} needs 3 layers` : `No ${S.LAYOUTS[sculpture.style.layout].name.split(' (')[0]} fits here for seed ${sculpture.seed}`}</b> - showing the homebase layout instead.${sculpture.layers.length < 3 ? '' : ' Press Space for another.'}`;
+    else if (sculpture.styleFallback) $('styleHelp').innerHTML = `<b style="color:#d33">No valid sculpture with this style for seed ${sculpture.seed}</b> after 32 tries - showing the plain version${(() => { const st = sculpture.style || {}, k = [];
+        if (st.zone && st.zone !== 'none') k.push('keep-out zone'); if (st.statement && st.statement !== 'none') k.push('statement lens'); if (st.legs === 'centipede') k.push('Centipede legs'); if (st.wind && st.wind !== 'none') k.push('wind');
         return k.length ? ` (${k.join(', ')} kept)` : ''; })()}. Press Space for another.`;
     const f = sculpture.front;
     if (f) $('frontInfo').innerHTML = `Front view: ${Math.round(f.coverage * 100)}% of the area is colored · ${Math.round(f.overlap * 100)}% of that is overlap · ${f.mixes} color mixes`;
     drawZoneView();
+    $('glitchInfo').innerHTML = freakLine(sculpture);
     $('btnBack').disabled = historyIndex <= 0;
     $('btnFwd').disabled = historyIndex >= history.length - 1;
 }
@@ -1327,7 +1500,7 @@ let autoTimer = null;
 function setAuto(on) {
     state.auto = on;
     clearInterval(autoTimer);
-    if (on) autoTimer = setInterval(() => { if (!document.hidden) newSculpture(); }, state.autoSecs * 1000);
+    if (on) autoTimer = setInterval(() => { if (!document.hidden && !genLane.busy) newSculpture(); }, state.autoSecs * 1000);
     $('btnAuto').textContent = `Auto: ${on ? 'on' : 'off'} (A)`;
     $('btnAuto').classList.toggle('on', on);
     $('autoBadge').classList.toggle('on', on);
@@ -1404,6 +1577,10 @@ function favDetails(s, json) {
     ];
     if (s.style) rows.push(['Style', [name(S.LAYOUTS, st.layout || 'homebase'), name(S.DEPTH_PLANS, st.depth), name(S.COLOR_PLANS, st.color),
         'legs ' + name(S.LEG_MODES, st.legs || 'classic'), st.suspend && st.suspend !== 'none' ? 'suspended ' + name(S.SUSPEND_MODES, st.suspend) : ''].filter(Boolean).join(' · ')]);
+    if (s.glitched && s.glitched.length) rows.push(['Glitch', `${name(S.GLITCH_LEVELS, st.glitch)}: ` + s.glitched.map(([k, v]) => `${k} ${v}`).join(' · ')]);
+    if (s.layerKinds) rows.push(['Layers', S.layerPlanLabel(s.layerKinds)]);
+    if (s.wind) rows.push(['Wind', s.wind.label]);
+    if (s.style && s.style.count && s.style.count !== 'full') rows.push(['Lens count', S.COUNT_MODES[s.style.count].name]);
     if (s.recolor) rows.push(['Recolor', `#${s.recolor}`]);
     if (s.parents) rows.push(['Bred from', s.parents.join(' × ') + (s.keptFrame ? ` (kept frame ${s.keptFrame})` : '')]);
     return rows;
@@ -1759,6 +1936,8 @@ function loadSculptureData(data, label) {
     }
 }
 
+// Bloom, Echo and Window solve the whole piece at once, so some Style menus do nothing for them
+function wholeOn() { return S.isWhole(state.style.layout) && (!state.style.layers || state.style.layers === 'same'); }
 // ------------------------------------------------------------------ wiring
 function syncStyleControls() {
     $('styleDepth').value = state.style.depth;
@@ -1771,7 +1950,14 @@ function syncStyleControls() {
     $('styleSuspend').value = state.style.suspend;
     $('styleZone').value = state.style.zone || 'none';
     $('styleStatement').value = state.style.statement || 'none';
-    $('styleAnchors').disabled = state.style.layout !== 'homebase';   // layouts attach anchors their own way
+    $('styleLayers').value = state.style.layers || 'same';
+    $('styleWind').value = state.style.wind || 'none';
+    $('styleCount').value = state.style.count || 'full';
+    $('styleGlitch').value = state.style.glitch || 'off';
+    const perLayer = state.style.layers && state.style.layers !== 'same';
+    $('styleDepth').disabled = $('styleLayout').disabled = perLayer;     // Layers: Mixed / Wild picks these per layer
+    $('styleAnchors').disabled = state.style.layout !== 'homebase' || perLayer;   // layouts attach anchors their own way
+    for (const [id, k] of [['styleDepth', 'depth'], ['styleSpread', 'spread'], ['styleLegs', 'legs'], ['styleSuspend', 'suspend'], ['styleStatement', 'statement']]) $(id).disabled = (wholeOn() && S.BLOOM_SKIPS.includes(k)) || (k === 'depth' && perLayer);
     $('styleHelp').innerHTML = styleHelpText();
 }
 function bind() {
@@ -1813,10 +1999,10 @@ function bind() {
     $('seedInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnSeed').click(); });
     $('autoSecs').oninput = (e) => { state.autoSecs = +e.target.value; $('autoSecsVal').textContent = state.autoSecs + 's'; if (state.auto) setAuto(true); };
 
-    $('workspace').onchange = (e) => { state.workspace = e.target.value; state.locked = [false, false, false]; generate(state.seed); frameCamera('angle'); };
+    $('workspace').onchange = (e) => { state.workspace = e.target.value; state.lensAuto = true; if (state.countAuto) { state.style.count = (LENS_DEFAULTS[state.workspace] || {}).count || 'capped'; syncStyleControls(); } state.locked = [false, false, false]; generate(state.seed).then(() => frameCamera('angle')); };
     $('lensScale').oninput = (e) => { $('lensScaleVal').textContent = e.target.value + '%'; };
-    $('lensScale').onchange = (e) => { state.lensScale = e.target.value / 100; generate(state.seed); };
-    $('layerCount').onchange = (e) => { state.layerCount = +e.target.value; state.locked = [false, false, false]; generate(state.seed); frameCamera('angle'); };
+    $('lensScale').onchange = (e) => { state.lensScale = e.target.value / 100; state.lensAuto = Math.abs(state.lensScale - autoLens(state.workspace, state.style, state.seed)) < 0.001; generate(state.seed); };
+    $('layerCount').onchange = (e) => { state.layerCount = +e.target.value; state.locked = [false, false, false]; generate(state.seed).then(() => frameCamera('angle')); };
     $('samePalette').onchange = (e) => { state.samePalette = e.target.checked; generate(state.seed); };
     fillSelect($('styleDepth'), Object.entries(S.DEPTH_PLANS).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleColor'), Object.entries(S.COLOR_PLANS).map(([k, v]) => [k, v.name]), false);
@@ -1828,6 +2014,9 @@ function bind() {
     fillSelect($('styleSuspend'), Object.entries(S.SUSPEND_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleZone'), Object.entries(S.ZONE_MODES).map(([k, v]) => [k, v.name]), false);
     fillSelect($('styleStatement'), Object.entries(S.STATEMENT_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleLayers'), Object.entries(S.LAYER_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleWind'), Object.entries(S.WIND_MODES).map(([k, v]) => [k, v.name]), false);
+    fillSelect($('styleGlitch'), Object.entries(S.GLITCH_LEVELS).map(([k, v]) => [k, v.name]), false);
     const onStyle = (key) => (e) => { state.style[key] = e.target.value; syncStyleControls(); generate(state.seed); };
     $('styleDepth').onchange = onStyle('depth');
     $('styleColor').onchange = onStyle('color');
@@ -1839,6 +2028,11 @@ function bind() {
     $('styleSuspend').onchange = onStyle('suspend');
     $('styleZone').onchange = onStyle('zone');
     $('styleStatement').onchange = onStyle('statement');
+    $('styleLayers').onchange = onStyle('layers');
+    $('styleWind').onchange = onStyle('wind');
+    fillSelect($('styleCount'), Object.entries(S.COUNT_MODES).map(([k, v]) => [k, v.name]), false);
+    $('styleCount').onchange = (e) => { state.countAuto = false; onStyle('count')(e); };
+    $('styleGlitch').onchange = onStyle('glitch');
 
     $('lensLook').onchange = (e) => { state.lensLook = e.target.value; buildScene(); };
     $('colorSet').onchange = (e) => { state.colorSet = e.target.value; buildScene(); };
@@ -1956,8 +2150,7 @@ renderFavs();
 const hashSeed = parseInt((location.hash.match(/[#&]seed=(\d+)/) || [])[1], 10);
 const hashRecolor = parseInt((location.hash.match(/[#&]recolor=(\d+)/) || [])[1], 10);
 readStyleHash(); syncStyleControls();
-generate(hashSeed > 0 ? hashSeed : randomSeed());
-if (hashRecolor > 0) recolor(hashRecolor);
+generate(hashSeed > 0 ? hashSeed : newSeed()).then(() => { if (hashRecolor > 0) recolor(hashRecolor); });
 animate();
 window.__cycles3d = { get sculpture() { return sculpture; }, state, generate, scene, renderer, camera, controls, hideStill, buildLayerStructure, studioPNG, showStill, frameCamera, pngBlob, matchStudioCamera, get stillOn() { return stillOn; } };
 </script>

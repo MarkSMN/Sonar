@@ -15,6 +15,7 @@
 // Legs come from the homebase leg logic (legUp); every layer goes through
 // P.checkLayer and is retried until it passes.
 import { zoneHits } from './cycles-zones.js';
+import { windRejects } from './cycles-wind.js';
 import * as P from './cycles-parts.js';
 import { rng, legUp } from './cycles-poles.js';
 
@@ -26,6 +27,9 @@ export const LAYOUTS = {
     simple:        { name: 'Simple (2-3 large lenses per layer, no small ones)' },
     hub:           { name: 'Hub (one big lens touches all 3 anchors)' },
     mix:           { name: 'Mix (a different layout per layer)' },
+    bloom:         { name: 'Bloom (tight heap, one small lens floats off the top)', whole: true },   // js/cycles-bloom.js solves all 3 layers at once
+    echo:          { name: 'Echo (one figure repeated through the 3 layers)', whole: true },                // js/cycles-gestures.js
+    window:        { name: 'Window (lenses ring an open center)', whole: true },
 };
 const KINDS = ['drift', 'constellation', 'orbit'];
 const D = P.DIMS, aR = D.anchorDiameter / 2;
@@ -50,6 +54,7 @@ class Builder {
         for (const a of this.anchors) if (Math.hypot(c.x - a.x, c.y - a.y) < c.radius + aR - 0.2) return false;
         for (const v of this.voids) if (Math.hypot(c.x - v.x, c.y - v.y) < c.radius + v.r) return false;
         if (zoneHits(this.zone, c)) return false;                     // keep-out zone
+        if (windRejects(this.wind, c, this.index, this.layerCount, this.anchors)) return false;   // wind (js/cycles-wind.js)
         return true;
     }
     add(c) { c.color = c.color || this.color(); this.rings.push(c); return this.rings.length - 1; }
@@ -295,18 +300,20 @@ export function buildLayoutLayer(engine, kind, o) {
 
 /** Replace the (unfrozen) layers of s with layout layers; each is retried until it passes. */
 export function applyLayout(engine, s, layout, seed, opts = {}) {
-    if (!LAYOUTS[layout] || layout === 'homebase') return s;
+    // opts.kinds: a layout per layer ('homebase' keeps that layer) - the Layers: Mixed style
+    if (!opts.kinds && (!LAYOUTS[layout] || layout === 'homebase')) return s;
     const pick = rng(seed ^ 0x5BD1E995);
     const hubLayer = Math.floor(rng(seed ^ 0x27D4EB2F)() * s.layers.length);
     s.layers.forEach((old, li) => {
         if ((opts.frozen || []).includes(li)) return;
-        const kind = layout === 'mix' ? KINDS[Math.floor(pick() * KINDS.length)]
+        if (opts.kinds && (!opts.kinds[li] || opts.kinds[li] === 'homebase')) return;
+        const kind = opts.kinds ? opts.kinds[li] : layout === 'mix' ? KINDS[Math.floor(pick() * KINDS.length)]
             : layout === 'hub' ? (li === hubLayer ? 'hub' : 'simple') : layout;
         let colors = [...new Set(old.rings.map(r => r.color))];
         if (!colors.length) colors = old.colorsHint || (engine.COLOR_PALETTES[old.palette] || {}).colors || ['#FAFF78', '#008CFF', '#FADCFF'];
         for (let t = 0; t < 30; t++) {
             const L = buildLayoutLayer(engine, kind, {
-                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone,
+                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone, wind: s.wind, layerCount: s.layers.length,
                 seed: (seed * 31 + li * 7919 + t * 104729) >>> 0, sculptureSeed: seed, variant: li + Math.floor(t / 10),
                 colors: old.colorsHint || colors, lensScale: old.lensScale || s.lensScale || 1, index: li,
             });

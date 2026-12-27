@@ -19,7 +19,8 @@ export function createCyclesEngine(options = {}) {
     let __seedRng = __mulberry32(1);
     // Seeds stay in the same magnitude range as the homebase (Date.now()-like)
     const __nextSeed = () => 1_000_000_000 + Math.floor(__seedRng() * 900_000_000_000);
-    let __zone = null;     // (circle) => true if it reaches into the keep-out zone
+    let __zone = null;     // (circle, layerIndex) => true if it reaches into the keep-out zone (or the wind turns it away)
+    let __layerIdx = null; // the layer being solved (for __zone)
 
     // ---- copied from cycles-250mm.html lines 327-541 ----
 
@@ -315,7 +316,8 @@ export function createCyclesEngine(options = {}) {
         function seededRandom(seed) {
             let state = seed;
             return function() {
-                state = (state * 9301 + 49297) % 233280;
+                const v = state * 9301 + 49297;
+                state = v < 4294967296 && v >= 0 ? v - Math.floor(v / 233280) * 233280 : v % 233280;
                 return state / 233280;
             };
         }
@@ -1183,6 +1185,7 @@ export function createCyclesEngine(options = {}) {
             const maxAttempts = 500;
             let placed = false;
 
+            const __near = new Map();
             for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                 attempts++;
 
@@ -1208,7 +1211,8 @@ export function createCyclesEngine(options = {}) {
                 }
 
                 // Pick second tangent target (another ring or anchor)
-                const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                 if (targets.length === 0) {
                     // First ring - place tangent to anchor at random angle
@@ -1252,13 +1256,15 @@ export function createCyclesEngine(options = {}) {
             const maxAttempts = 500;
             let placed = false;
 
+            const __near = new Map();
             for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                 attempts++;
 
                 const anchor = anchors[Math.floor(rng() * anchors.length)];
                 const radius = (rng() * 40 + 50) * lensScale; // 50-90mm only - HUGE
 
-                const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                 if (targets.length === 0) {
                     const angle = rng() * Math.PI * 2;
@@ -1295,6 +1301,7 @@ export function createCyclesEngine(options = {}) {
             const maxAttempts = 3000; // Very high attempts for dense micro packing
             let placed = false;
 
+            const __near = new Map();
             for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                 attempts++;
 
@@ -1344,13 +1351,15 @@ export function createCyclesEngine(options = {}) {
             const maxAttempts = 200; // Reduced to prevent freezing
             let placed = false;
 
+            const __near = new Map();
             for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                 attempts++;
 
                 const anchor = anchors[Math.floor(rng() * anchors.length)];
                 const radius = (rng() * 15 + 10) * lensScale; // 10-25mm - same as OG
 
-                const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                 if (targets.length === 0) {
                     // First lens - place tangent to anchor
@@ -1389,11 +1398,13 @@ export function createCyclesEngine(options = {}) {
 
             // Try radii from large to small: 100mm down to 30mm (scaled)
             for (let testRadius = 100 * lensScale; testRadius >= 30 * lensScale && !placed; testRadius -= 5 * lensScale) {
+                const __near = new Map();
                 for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                     attempts++;
 
                     const anchor = anchors[Math.floor(rng() * anchors.length)];
-                    const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                    let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                     if (targets.length === 0) {
                         const angle = rng() * Math.PI * 2;
@@ -1442,11 +1453,13 @@ export function createCyclesEngine(options = {}) {
                 const maxAttempts = 500;
                 let placed = false;
 
+                const __near = new Map();
                 for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                     attempts++;
 
                     const anchor = anchors[Math.floor(rng() * anchors.length)];
-                    const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                    let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                     if (targets.length === 0) {
                         const angle = rng() * Math.PI * 2;
@@ -1800,6 +1813,7 @@ export function createCyclesEngine(options = {}) {
                 const normalizedWave = (waveValue + 1) / 2; // 0 to 1
                 const preferredRadius = minRadius + (maxRadius - minRadius) * normalizedWave;
 
+                const __near = new Map();
                 for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                     attempts++;
 
@@ -1811,7 +1825,8 @@ export function createCyclesEngine(options = {}) {
                     const radius = Math.max(minRadius, Math.min(maxRadius, preferredRadius + radiusVariation));
 
                     // Find tangent circle to existing lenses/anchors
-                    const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                    let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                     if (targets.length === 0) {
                         // First lens: place near anchor
@@ -1851,13 +1866,15 @@ export function createCyclesEngine(options = {}) {
             const maxAttempts = 500;
             let placed = false;
 
+            const __near = new Map();
             for (let attempt = 0; attempt < maxAttempts && !placed; attempt++) {
                 attempts++;
 
                 const anchor = anchors[Math.floor(rng() * anchors.length)];
                 const radius = (rng() * 10 + 8) * lensScale; // 8-18mm - EXTRA TINY for swarm
 
-                const targets = [...rings, ...anchors.filter(a => a !== anchor)];
+                let targets = __near.get(anchor);
+                if (!targets) __near.set(anchor, targets = [...rings, ...anchors.filter(a => a !== anchor)]);
 
                 if (targets.length === 0) {
                     const angle = rng() * Math.PI * 2;
@@ -2005,7 +2022,7 @@ export function createCyclesEngine(options = {}) {
         }
 
         function isValid(circle, excludeSelf = false) {
-            if (__zone && __zone(circle)) return false;   // keep-out zone
+            if (__zone && __zone(circle, __layerIdx)) return false;   // keep-out zone / wind
             // Check bounds (using workspace-specific dimensions)
             if (Math.abs(circle.x) + circle.radius > BOUNDARY_WIDTH / 2) return false;
             if (Math.abs(circle.y) + circle.radius > BOUNDARY_HEIGHT / 2) return false;
@@ -2336,6 +2353,7 @@ export function createCyclesEngine(options = {}) {
                     currentPaletteIndex = __paletteIndex(plan[i].palette);
                     LENS_COLORS = COLOR_PALETTES[PALETTE_ORDER[currentPaletteIndex]].colors;
                     const lo = layerOpts[i] || {};
+                    __layerIdx = i;
                     if (lo.colors && lo.colors.length) LENS_COLORS = lo.colors.slice();
                     lensScale = lo.lensScale || baseScale;
 

@@ -15,7 +15,94 @@ import { applyLayout, hubAnchors, LAYOUTS } from './cycles-layouts.js';
 import { suspendLenses, SUSPEND_MODES } from './cycles-suspend.js';
 import { ZONE_MODES, makeZone, zoneHits, zoneViolations } from './cycles-zones.js';
 import { STATEMENT_MODES, STATEMENT_SKIPS, applyStatement, statementLayers, statementCount } from './cycles-statement.js';
-export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES, STATEMENT_MODES };
+import { WIND_MODES, makeWind, windRejects, windDrift } from './cycles-wind.js';
+import { COUNT_MODES, thinLenses, capLenses, lensTotal } from './cycles-count.js';
+import { solveBloom, bloomColor } from './cycles-bloom.js';
+import { solveGesture, echoColors, windowColors } from './cycles-gestures.js';
+export { COUNT_MODES, capLenses, lensTotal };
+export { LEG_MODES, ANCHOR_MODES, LAYOUTS, SUSPEND_MODES, ZONE_MODES, STATEMENT_MODES, WIND_MODES };
+
+// Layers (Mark, 2026-12-01 "get freakier"): each layer gets its own personality -
+// its own layout and lens size - instead of the three sharing one. Wild also
+// pushes the sizes to extremes and gives one layer Centipede legs.
+export const LAYER_MODES = {
+    same:  { name: 'Same (one personality for all)' },
+    mixed: { name: 'Mixed (each layer its own layout + size)' },
+    wild:  { name: 'Wild (extreme sizes, one Centipede layer)' },
+};
+const LAYER_KINDS = ['homebase', 'drift', 'constellation', 'orbit', 'simple'];
+const KIND_NAMES = { homebase: 'Homebase', drift: 'Drift', constellation: 'Constellation', orbit: 'Orbit', simple: 'Simple' };
+
+/** Per-layer kinds, lens scales and the Centipede layer (-1 = none) for a Layers mode. Deterministic. */
+export function layerPlan(mode, seed, n) {
+    if (!LAYER_MODES[mode] || mode === 'same') return null;
+    let a = hash32(seed, 4242);
+    const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const kinds = [...LAYER_KINDS].sort(() => r() - 0.5).slice(0, n);
+    while (kinds.length < n) kinds.push(LAYER_KINDS[Math.floor(r() * LAYER_KINDS.length)]);
+    const sizes = mode === 'wild' ? [0.5, 0.6, 0.75, 1.25, 1.45] : [0.7, 0.85, 1, 1.15, 1.3];
+    const scales = kinds.map(() => sizes[Math.floor(r() * sizes.length)]);
+    if (mode === 'wild' && n > 1 && scales.every(x => x < 1) ) scales[Math.floor(r() * n)] = 1.45;   // at least one giant
+    if (mode === 'wild' && n > 1 && scales.every(x => x > 1)) scales[Math.floor(r() * n)] = 0.5;     // and one tiny
+    // Centipede needs layers that hold together without bridges
+    const ok = kinds.map((k, i) => (k === 'homebase' || k === 'simple' ? i : -1)).filter(i => i >= 0);
+    const centipede = mode === 'wild' && ok.length ? ok[Math.floor(r() * ok.length)] : -1;
+    return { mode, kinds, scales, centipede };
+}
+export function layerPlanLabel(p) {
+    if (!p) return '';
+    return p.kinds.map((k, i) => `${KIND_NAMES[k] || k} ×${p.scales[i]}${p.centipede === i ? ' (Centipede)' : ''}`).join(' / ');
+}
+
+// Glitch dice: one knob for how weird to get. Each piece rolls a few changes to
+// its style from its seed (so the seed and the setting reproduce it). The
+// physical checks are untouched.
+export const GLITCH_LEVELS = {
+    off:      { name: 'Off', n: [0, 0] },
+    nudge:    { name: 'Nudge (1-2 surprises)', n: [1, 2] },
+    weird:    { name: 'Weird (2-4)', n: [2, 4] },
+    unhinged: { name: 'Unhinged (4-6)', n: [4, 6] },
+};
+const GLITCHES = [
+    ['layers', ['mixed', 'wild']],
+    ['wind', ['breeze', 'gale']],
+    ['zone', ['corner', 'band', 'diagonal', 'round']],
+    ['statement', ['one', 'each']],
+    ['legs', ['centipede']],
+    ['spread', ['wide', 'far']],
+    ['layout', ['drift', 'constellation', 'orbit', 'simple', 'hub', 'mix']],
+    ['suspend', ['some', 'many']],
+    ['anchors', ['mixed', 'poles']],
+    ['color', ['plates', 'greens', 'warmcool', 'tonalBlue', 'tonalPink']],
+    ['depth', ['field', 'window', 'telescope']],
+];
+/** The style a glitch level rolls for a seed, and what it changed ([key, value] pairs). */
+export function rollGlitch(style, seed) {
+    const lv = GLITCH_LEVELS[style.glitch];
+    const out = { ...style, glitch: 'off' };
+    if (!lv || !lv.n[1]) return { style: out, changes: [] };
+    let a = hash32(seed, 0x6117C4);
+    const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const want = lv.n[0] + Math.floor(r() * (lv.n[1] - lv.n[0] + 1));
+    const order = GLITCHES.map((g, i) => [r(), i]).sort((x, y) => x[0] - y[0]).map(x => GLITCHES[x[1]]);
+    const changes = [];
+    for (const [key, vals] of order) {
+        if (changes.length >= want) break;
+        // Centipede can't stand on layouts that need bridges, or with a layout per layer
+        const bridgy = ['drift', 'constellation', 'orbit', 'mix'];
+        // Bloom, Echo and Window place their own lenses, anchors and legs: these settings would do nothing
+        if (isWhole(out.layout) && (!out.layers || out.layers === 'same') && BLOOM_SKIPS.includes(key)) continue;
+        const options = vals.filter(v => v !== style[key]
+            && !(key === 'legs' && (out.layers !== 'same' && out.layers || bridgy.includes(out.layout)))
+            && !(key === 'layers' && out.legs === 'centipede')
+            && !(key === 'layout' && out.legs === 'centipede' && bridgy.includes(v)));
+        if (!options.length) continue;
+        const v = options[Math.floor(r() * options.length)];
+        out[key] = v;
+        changes.push([key, v]);
+    }
+    return { style: out, changes };
+}
 
 // Strategy indices (engine.STRATEGIES): 0 Dense Packing, 1 Sparse Giant, 2 Minimalist,
 // 3 Top-Heavy, 4 Bottom-Heavy, 5 Ring Formation, 6 Micro Cluster, 7 Micro Cluster (OG),
@@ -161,8 +248,39 @@ export function frontStats(s, res = 1.5) {
     };
 }
 
+/** Layouts that solve the whole piece at once: Bloom, Echo, Window. */
+export const isWhole = (layout) => !!(LAYOUTS[layout] && LAYOUTS[layout].whole);
+/** Settings those layouts leave out (they solve lenses, anchors and legs together). */
+export const BLOOM_SKIPS = ['depth', 'spread', 'anchors', 'legs', 'suspend', 'statement'];
+/** A Bloom, Echo or Window sculpture for baseOpts.seed, or null (js/cycles-bloom.js, js/cycles-gestures.js). Wind and overlap pick among a few candidates. */
+function wholeSculpture(engine, baseOpts, style, o) {
+    const kind = style.layout, label = LAYOUTS[kind].name.split(' (')[0], solve = kind === 'bloom' ? solveBloom : (x) => solveGesture(kind, x);
+    const { ws, zone, wind, n, target } = o, seed0 = baseOpts.seed;
+    const lo = layerOpts({ ...style, depth: 'random' }, 3, seed0);
+    let best = null;
+    for (let k = 0; k < n; k++) {
+        const seed = k ? hash32(seed0, k) : seed0;
+        const b = solve({ seed, width: ws.width, height: ws.height, groundY: ws.height / 2, scale: baseOpts.lensScale || 1, count: style.count, anchors: baseOpts.anchors, opening: baseOpts.opening, figure: baseOpts.figure, zone, blocked: zone ? (c) => zoneHits(zone, c) : null, tries: baseOpts.anchors ? 3000 : 900 });
+        if (!b) continue;
+        const s = {
+            seed: seed0, anchorSeed: seed, workspace: engine.WORKSPACES[baseOpts.workspace] ? baseOpts.workspace : 'square', width: b.width, height: b.height, groundY: b.groundY,
+            lensScale: baseOpts.lensScale || 1, anchors: b.anchors, attempts: b.tries, layout: kind, legs: b.legs, ...(b.opening ? { opening: b.opening } : {}),
+            layers: b.layers.map((L, i) => ({ index: i, strategy: label, legStrategy: label, ...L, attempts: b.tries })),
+            ...(zone ? { zone } : {}), ...(wind ? { wind } : {}),
+        };
+        if (lo[0] && lo[0].colors) s.layers.forEach((L, i) => { const c = lo[i].colors, off = hash32(seed, 50 + i) % c.length; L.rings.forEach((q, j) => { q.color = c[(j + off) % c.length]; }); L.palette = lo[i].paletteName; bloomColor(L); });
+        else dealPalette(engine, s, pickPalette(engine, seed0), seed, baseOpts.palettes || []);
+        const st = frontStats(s);
+        const score = (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8)) - (wind ? 3 * wind.spread * windDrift(s, wind) / wind.half : 0);
+        if (!best || score < best.score) best = { s, st, score, k };
+    }
+    if (!best) return null;
+    return Object.assign(best.s, { front: best.st, pickedCandidate: best.k, roleViolations: 0 });
+}
+
 /** Prune legs for a leg mode (3+ layers only). `frozen` = layer indexes to leave alone. */
 export function applyLegMode(s, mode, seed, frozen = []) {
+    if (isWhole(s.layout)) return s;                  // its legs are already the fewest its strength rules allow
     if (!LEG_MODES[mode] || mode === 'classic' || !LEG_MODES[mode].margin || s.layers.length < 3) return s;
     s.legs = mode;
     s.prune = pruneLegs(s, { margin: LEG_MODES[mode].margin, seed, frozen });
@@ -187,19 +305,51 @@ export function roleOrderViolations(s) {
  * the same seed + style always gives the same sculpture.
  */
 export function generateStyled(engine, baseOpts, style, candidates = 8) {
+    // glitch dice: roll the extra changes, generate with them, keep the dial setting on the result
+    if (style.glitch && style.glitch !== 'off' && GLITCH_LEVELS[style.glitch]) {
+        const g = rollGlitch(style, baseOpts.seed);
+        const s = generateStyled(engine, baseOpts, g.style, candidates);
+        s.glitched = g.changes;
+        s.glitchStyle = { ...(s.style || g.style) };     // what was actually built
+        s.style = { ...style };                          // menus keep the dial (seed + dial reproduce it)
+        if (s.styleFallback) s.styleFallback = { ...style };
+        return s;
+    }
     const lc = baseOpts.layerCount || 3;
+    // Layers: Mixed / Wild - a layout and lens size per layer (replaces Depth and Layout)
+    const plan = layerPlan(style.layers, baseOpts.seed, lc);
+    const style0 = style;                                // as asked (saved on the result)
+    if (plan) style = { ...style, depth: 'random', layout: 'homebase' };
+    const wind = WIND_MODES[style.wind] && style.wind !== 'none'
+        ? (baseOpts.wind || makeWind(style.wind, baseOpts.seed, (engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square).width, (engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square).height)) : null;
     const target = (OVERLAP_TARGETS[style.overlap] || OVERLAP_TARGETS.any).target;
     const ordered = (DEPTH_PLANS[style.depth] || DEPTH_PLANS.random).roles !== null;
-    const n = target === null ? 1 : candidates;
+    // wind alone also looks at a few candidates: the lenses must hug the shared anchors, so the
+    // push only shows when the one that drifted most downwind is kept
+    const n = target === null ? (wind ? WIND_MODES[wind.mode].candidates : 1) : candidates;
     const spread = SPREAD_MODES[style.spread];
     const ws = engine.WORKSPACES[baseOpts.workspace] || engine.WORKSPACES.square;
     // keep-out zone: one per sculpture (same in every layer and every candidate)
     const zone = ZONE_MODES[style.zone] && style.zone !== 'none'
         ? (baseOpts.zone || makeZone(style.zone, baseOpts.seed, ws.width, ws.height)) : null;
     const inZone = zone ? (c) => zoneHits(zone, c) : null;
+    // Bloom, Echo and Window solve the whole piece at once; if it can't (fewer than 3 layers, or no room), the homebase layout is used
+    if (isWhole(style.layout)) {
+        const b = lc === 3 ? wholeSculpture(engine, baseOpts, style, { ws, zone, wind, n, target }) : null;
+        const s = b || generateStyled(engine, baseOpts, { ...style, layout: 'homebase' }, candidates);
+        s.style = { ...style0 };
+        if (!b) s.styleFallback = { ...style0 };
+        return s;
+    }
     // statement lens: one big lens in one layer / every layer (js/cycles-statement.js)
     const wantStatement = STATEMENT_MODES[style.statement] && style.statement !== 'none' && !STATEMENT_SKIPS.includes(style.layout);
     const centipede = !!(LEG_MODES[style.legs] && LEG_MODES[style.legs].straight);
+    // layers with straight legs only (all of them for Centipede, one for Layers: Wild)
+    // Centipede + Layers: keep the per-layer sizes, but only layouts that stand without bridges
+    if (centipede && plan) { plan.kinds = plan.kinds.map(k => (k === 'simple' ? k : 'homebase')); plan.centipede = -1; }
+    const straight = centipede ? [...Array(lc).keys()] : plan && plan.centipede >= 0 ? [plan.centipede] : [];
+    // what the engine may not place: the keep-out zone, and (per layer) lenses the wind turns away
+    const engineZone = (zone || wind) ? (c, li) => (!!zone && zoneHits(zone, c)) || (!!wind && windRejects(wind, c, li, lc)) : null;
     const accept0 = baseOpts.accept || ((l) => ({ ok: l.rings.length > 0, reasons: l.rings.length ? [] : ['empty'] }));
     const accept = !zone ? baseOpts.accept : (l, a, g) => {
         const v = accept0(l, a, g);
@@ -211,6 +361,13 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         return null;
     };
 
+    const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none' };
+    // Lens count goes with every fallback: a sparse piece never comes back full
+    const thin = COUNT_MODES[style.count] && style.count !== 'full';
+    if (thin) plain.count = style.count;
+    const max = thin ? COUNT_MODES[style.count].max || 0 : 0;      // the most lenses in the whole piece (0 = no limit)
+    const isPlain = JSON.stringify(norm(style)) === JSON.stringify(norm(plain));
+
     // 1. a candidate: lenses, layout / poles, rescue - cheap, scored on the front view
     const build = (k) => {
         const seed = k === 0 ? baseOpts.seed : hash32(baseOpts.seed, k);
@@ -219,16 +376,22 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
             || (spread && spread.min ? clearAnchors(t => spreadAnchors(t ? hash32(seed, 9000 + t) : seed, ws.width, ws.height, spread.min)) : null);
         // retries past the first round vary every choice (e.g. Telescope's strategy)
         const lo = layerOpts(style, lc, k < n ? baseOpts.seed : seed);
-        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo, zone: inZone || undefined, accept });
+        if (plan) plan.scales.forEach((sc, i) => { lo[i] = { ...(lo[i] || {}), lensScale: sc * (baseOpts.lensScale || 1) }; });
+        const s = engine.generateSculpture({ ...baseOpts, seed, anchors: given || undefined, layerOpts: lo, zone: engineZone || undefined, accept });
         if (zone) s.zone = zone; else delete s.zone;
+        if (wind) s.wind = wind; else delete s.wind;
         s.layers.forEach((L, i) => { if (lo[i] && lo[i].colors) L.colorsHint = lo[i].colors; });
         // a layout places its own lenses (and attaches anchors its own way, poles included)
-        if (LAYOUTS[style.layout] && style.layout !== 'homebase') applyLayout(engine, s, style.layout, seed);
+        if (plan) { applyLayout(engine, s, 'layers', seed, { kinds: plan.kinds }); s.layout = 'layers'; s.layerKinds = plan; }
+        else if (LAYOUTS[style.layout] && style.layout !== 'homebase') applyLayout(engine, s, style.layout, seed);
         else applyAnchorMode(engine, s, style.anchors, seed);
-        if (wantStatement) applyStatement(engine, s, style.statement, seed, { layout: style.layout, ordered });
+        if (wantStatement) applyStatement(engine, s, style.statement, seed, { layout: plan ? 'layers' : style.layout, ordered });
         rescueFailedLayers(engine, s, seed);
+        // Lens count: Medium / Sparse - take out what the layer can stand without (js/cycles-count.js)
+        if (max) capLenses(engine, s, max, seed);
+        else if (thin) thinLenses(engine, s, style.count, seed);
         // Centipede: straight legs only, on 75-100% of the lenses (no curves, no bridges)
-        if (centipede) s.layers.forEach((L, i) => { if (L.rings.length && !L.failed && !centipedeLayer(L, s.anchors, s.groundY, seed + i * 7907)) { L.failed = true; L.reasons = ['no straight-leg (Centipede) layout passes']; } });
+        if (straight.length) s.layers.forEach((L, i) => { if (straight.includes(i) && L.rings.length && !L.failed && !centipedeLayer(L, s.anchors, s.groundY, seed + i * 7907)) { L.failed = true; L.reasons = ['no straight-leg (Centipede) layout passes']; } });
         s.layers.forEach(L => { delete L.colorsHint; });
         if (!COLOR_PLANS[style.color] || !COLOR_PLANS[style.color].layers) {
             dealPalette(engine, s, pickPalette(engine, baseOpts.seed), seed, baseOpts.palettes || []);
@@ -237,24 +400,28 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
         const st = frontStats(s);
         const pre = s.layers.some(l => l.failed);
         const short = wantStatement ? statementLayers(s, style.statement, seed, ordered).length - statementCount(s) : 0;
-        const score = (pre ? 10 : 0) + 5 * Math.max(0, short) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8));
+        const score = (pre ? 10 : 0) + 5 * Math.max(0, short) + misordered + (target === null ? 0 : Math.abs(st.overlap - target) - 0.005 * Math.min(st.mixes, 8))
+            - (wind ? 3 * wind.spread * windDrift(s, wind) / wind.half : 0);
         return { s, st, score, k, seed, misordered };
     };
     // 2. only for the candidate we'd keep: join one-anchor parts with bridges
     //    (the slow step), then the final rules and the tip check
     const finish = (c) => {
         const s = c.s;
+        // already out, whatever the slow steps below do (only plain generation keeps a failed piece)
+        if (!isPlain && (c.misordered || s.layers.some(l => l.failed))) { c.failed = true; return false; }
         // (Centipede has no bridges: its layers already hold together, or failed)
-        if (!centipede) s.layers.forEach((L, i) => { if (L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
+        s.layers.forEach((L, i) => { if (!straight.includes(i) && L.rings.length && !L.failed) connectParts(L, s.anchors, s.groundY, c.seed + i * 977); });
         // suspended lenses go in last, once every layer already holds together
-        if (!s.layers.some(l => l.failed) && !centipede) suspendLenses(s, style.suspend, c.seed,
-            style.layout === 'simple' || style.layout === 'hub' ? { minRadius: 28 * (s.width / 250) } : {});
+        if (!s.layers.some(l => l.failed) && !straight.length) suspendLenses(s, style.suspend, c.seed,
+            { ...(style.layout === 'simple' || style.layout === 'hub' ? { minRadius: 28 * (s.width / 250) } : {}), ...(thin && !max ? { count: COUNT_MODES[style.count].suspend } : {}) });
+        const over = max && !s.layers.some(l => l.failed) ? !capLenses(engine, s, max, c.seed, { done: true }) : false;   // suspended lenses count too
         s.layers.forEach(L => {
             if (!L.rings.length || L.failed) return;
             const chk = checkLayer(L, s.anchors, s.groundY, PART_RULES);
             if (!chk.ok) { L.failed = true; L.reasons = chk.reasons; }
         });
-        c.failed = s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0) || zoneViolations(s) > 0
+        c.failed = over || s.layers.some(l => l.failed) || (s.layers.length >= 3 && sculptureBalance(s).margin < 0) || zoneViolations(s) > 0
             || (wantStatement && statementCount(s) < statementLayers(s, style.statement, c.seed, ordered).length);
         return !c.failed && !c.misordered;
     };
@@ -268,29 +435,39 @@ export function generateStyled(engine, baseOpts, style, candidates = 8) {
     if (!best) {
         // never ship a sculpture that breaks a rule: plain generation for this seed
         // (a keep-out zone and statement lens are kept for one more try: plain generation with them)
-        const plain = { depth: 'random', color: 'palette', overlap: 'any', legs: 'classic', anchors: 'classic', spread: 'classic', layout: 'homebase', suspend: 'none', zone: 'none', statement: 'none' };
-        const plainZone = { ...plain, zone: style.zone || 'none', statement: wantStatement ? style.statement : 'none', legs: centipede ? style.legs : 'classic' };
-        const same = (a, b) => JSON.stringify({ ...a, lensScale: undefined }) === JSON.stringify({ ...b, lensScale: undefined });
-        if ((zone || wantStatement || centipede) && !same(style, plainZone)) {
+        const plainZone = { ...plain, zone: style.zone || 'none', statement: wantStatement ? style.statement : 'none', legs: centipede ? style.legs : 'classic', ...(wind ? { wind: style.wind } : {}) };
+        const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+        if ((zone || wantStatement || centipede || wind) && !same(style, plainZone)) {
             const s = generateStyled(engine, baseOpts, plainZone, candidates);
-            if (!s.styleFallback) { s.styleFallback = { ...style }; return s; }
+            if (!s.styleFallback) { s.styleFallback = { ...style0 }; return s; }
         }
-        if (JSON.stringify({ ...style, lensScale: undefined }) !== JSON.stringify({ ...plain, lensScale: undefined })) {
+        if (!isPlain) {
             const s = generateStyled(engine, baseOpts, plain, candidates);
-            s.styleFallback = { ...style };
+            s.styleFallback = { ...style0 };
             return s;
         }
         best = pool[0];
     }
 
     const s = best.s;
-    applyLegMode(s, style.legs, baseOpts.seed);
+    applyLegMode(s, style.legs, baseOpts.seed, straight);
     s.seed = baseOpts.seed;            // the seed you typed reproduces this pick
     s.pickedCandidate = best.k;
-    s.style = { ...style };
+    s.style = { ...style0 };
     s.front = best.st;
     s.roleViolations = best.misordered;
     return s;
+}
+
+// a style without lensScale and without new keys left at their defaults (so
+// older styles compare the same as before)
+function norm(st) {
+    const o = { ...st, lensScale: undefined };
+    if (!o.layers || o.layers === 'same') delete o.layers;
+    if (!o.wind || o.wind === 'none') delete o.wind;
+    if (!o.glitch || o.glitch === 'off') delete o.glitch;
+    delete o.count;                                      // every fallback keeps it, so it never differs
+    return o;
 }
 
 /**
@@ -310,14 +487,51 @@ export function dealPalette(engine, s, key, n, picked = []) {
         const colors = engine.COLOR_PALETTES[k].colors;
         const offset = Math.floor(r() * colors.length);
         layer.rings.forEach((ring, j) => { ring.color = colors[(j + offset) % colors.length]; });
+        bloomColor(layer);
         layer.palette = k;
     });
+    gestureColors(s, engine.COLOR_PALETTES[key].colors, n, (i) => !!picked[i]);
     s.palette = key;
+}
+// Echo and Window deal a shared palette their own way: Echo tells its three copies apart, Window goes around the ring
+function gestureColors(s, colors, n, skip) {
+    if (s.layout === 'echo') echoColors(s, colors, n, skip);
+    else if (s.layout === 'window' && s.opening) windowColors(s, colors, n, skip);
 }
 export function pickPalette(engine, n) {
     let a = (n ^ 0x7A3C9E21) >>> 0;
     a = Math.imul(a ^ (a >>> 16), 0x45D9F3B) >>> 0;
     return engine.PALETTE_ORDER[a % engine.PALETTE_ORDER.length];
+}
+
+// One-color pieces are rare (Mark, 2026-12-27: under 5%): 6 of the 16 palettes are monochrome and the
+// two Tonal plans read as one hue. A seed always keeps its palette, so instead of changing what a
+// seed gives, new pieces mostly skip the seeds that would come out in one color.
+const ONE_HUE_PLANS = ['tonalBlue', 'tonalPink'], ONE_HUE_KEEP = 0.04;
+/** A color plan for a shuffled style: Tonal about 1 time in 40, the others evenly. */
+export function pickColorPlan(r) {
+    const from = r() < 0.025 ? ONE_HUE_PLANS : Object.keys(COLOR_PLANS).filter(k => !ONE_HUE_PLANS.includes(k));
+    return from[Math.floor(r() * from.length)];
+}
+/** Would this seed come out in one color with this style? */
+export function oneHue(engine, style, seed) {
+    const st = style.glitch && style.glitch !== 'off' ? rollGlitch(style, seed).style : style;
+    const plan = COLOR_PLANS[st.color] ? st.color : 'palette';
+    return ONE_HUE_PLANS.includes(plan) || (plan === 'palette' && engine.COLOR_PALETTES[pickPalette(engine, seed)].colors.length === 1);
+}
+/** Would recolor number n be one color? (the same first draws as recolorSculpture) */
+export function oneHueRecolor(engine, n) {
+    let a = (n ^ 0x2F6B9A1D) >>> 0;
+    const r = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const plans = Object.keys(COLOR_PLANS).filter(k => k !== 'palette');
+    if (r() >= 0.7) return ONE_HUE_PLANS.includes(plans[Math.floor(r() * plans.length)]);
+    return engine.COLOR_PALETTES[engine.PALETTE_ORDER[Math.floor(r() * engine.PALETTE_ORDER.length)]].colors.length === 1;
+}
+/** Draw numbers until one is not one color (one in 25 of those is let through). */
+export function drawColorful(r, draw, isOne) {
+    let n = draw();
+    for (let t = 0; t < 60 && isOne(n) && r() >= ONE_HUE_KEEP; t++) n = draw();
+    return n;
 }
 
 /**
@@ -341,8 +555,10 @@ export function recolorSculpture(engine, s, n, opts = {}) {
         const colors = name ? engine.COLOR_PALETTES[name].colors : planColors[i];
         const offset = Math.floor(r() * colors.length);
         layer.rings.forEach((ring, k) => { ring.color = colors[(k + offset) % colors.length]; });
+        bloomColor(layer);
         layer.palette = name || `${COLOR_PLANS[plan].name} · layer ${i + 1}`;
     });
+    if (!planColors) gestureColors(s, engine.COLOR_PALETTES[shared].colors, n, (i) => !!((opts.locked || [])[i] || (opts.palettes && opts.palettes[i])));
     s.palette = planColors ? null : shared;
     s.recolor = n;
     s.recolorPlan = plan;          // s.style keeps the settings that made the shape (links reproduce it)

@@ -80,12 +80,13 @@ function candidate(kind, L, s, r, size) {
 export function suspendLenses(s, mode, seed, opts = {}) {
     const m = SUSPEND_MODES[mode];
     if (!m || m.count[1] === 0) return 0;
+    const count = opts.count || m.count;                           // Lens count: Medium / Sparse hang fewer
     const r = rng(seed ^ 0x4CF5AD43);
     const k = s.width / 250;
     let total = 0;
     s.layers.forEach((L, li) => {
         if (!L.rings.length) return;
-        const want = m.count[0] + Math.floor(r() * (m.count[1] - m.count[0] + 1));
+        const want = count[0] + Math.floor(r() * (count[1] - count[0] + 1));
         const colors = [...new Set(L.rings.map(q => q.color))];
         const lo = opts.minRadius ? opts.minRadius / k : 14;          // Simple / Hub: no small lenses
         const size = () => (lo + r() * Math.max(10, 40 - lo)) * k;

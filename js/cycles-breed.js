@@ -12,14 +12,17 @@
 // The child goes through the same generation and rules as everything else, and
 // is only returned if it passes every rule and stands.
 import * as P from './cycles-parts.js';
+import { echoFigure } from './cycles-gestures.js';
+export { echoFigure };
 import * as S from './cycles-styles.js';
 
 const GENES = {
     depth: () => S.DEPTH_PLANS, color: () => S.COLOR_PLANS, overlap: () => S.OVERLAP_TARGETS,
     layout: () => S.LAYOUTS, spread: () => S.SPREAD_MODES, anchors: () => S.ANCHOR_MODES,
     legs: () => S.LEG_MODES, suspend: () => S.SUSPEND_MODES, zone: () => S.ZONE_MODES, statement: () => S.STATEMENT_MODES,
+    layers: () => S.LAYER_MODES, wind: () => S.WIND_MODES, glitch: () => S.GLITCH_LEVELS,
 };
-const DEFAULTS = { depth: 'random', color: 'palette', overlap: 'any', layout: 'homebase', spread: 'classic', anchors: 'classic', legs: 'classic', suspend: 'none', zone: 'none', statement: 'none' };
+const DEFAULTS = { depth: 'random', color: 'palette', overlap: 'any', layout: 'homebase', spread: 'classic', anchors: 'classic', legs: 'classic', suspend: 'none', zone: 'none', statement: 'none', layers: 'same', wind: 'none', glitch: 'off' };
 
 function rng(seed) {
     let a = seed >>> 0;
@@ -37,6 +40,19 @@ function paletteOf(engine, s) {
     if (s.palette && engine.COLOR_PALETTES[s.palette]) return s.palette;
     const names = [...new Set(s.layers.map(l => l.palette))];
     return names.length === 1 && engine.COLOR_PALETTES[names[0]] ? names[0] : null;
+}
+
+/** After frames were swapped in: back under the lens cap (kept frames untouched), still standing. */
+function underCap(engine, s, style, seed, kept) {
+    const max = (S.COUNT_MODES[style.count] || {}).max;
+    if (!max || S.lensTotal(s) <= max) return true;
+    return S.capLenses(engine, s, max, seed, { frozen: kept, done: true }) && P.checkSculpture(s).ok;
+}
+
+// a seed for a new piece; one-color palettes stay rare unless the style itself asks for one hue
+function newSeed(engine, style, r, base) {
+    const draw = () => 1 + Math.floor(r() * 2_000_000_000);
+    return base.capNew === undefined ? draw() : S.drawColorful(r, draw, (n) => S.oneHue(engine, style, n));
 }
 
 export function childStyle(A, B, r, mutation = 0.12) {
@@ -58,13 +74,19 @@ export function breed(engine, A, B, seed, base = {}) {
         const r = rng((seed + t * 0x9E3779B9) >>> 0);
         const style = childStyle(A, B, r);
         const donor = r() < 0.5 ? A : B;
-        const childSeed = 1 + Math.floor(r() * 2_000_000_000);
+        const count = (donor.style || {}).count;                  // as sparse as the parent it takes its anchors from
+        if (count && count !== 'full') style.count = count;
+        else if (base.capNew) style.count = 'capped';             // a child of an old, fuller piece is still a new piece
+        const childSeed = newSeed(engine, style, r, base);
         // a parent's keep-out zone is inherited as it was (the same empty corner)
         const zoneFrom = [A, B].find(p => p.zone && p.style && p.style.zone === style.zone);
+        const windFrom = [A, B].find(p => p.wind && p.style && p.style.wind === style.wind);   // and its wind
         const s = S.generateStyled(engine, {
             ...base, seed: childSeed, layerCount: donor.layers.length, workspace: donor.workspace,
             anchors: donor.anchors.map(a => ({ ...a })),
             ...(zoneFrom ? { zone: JSON.parse(JSON.stringify(zoneFrom.zone)) } : {}),
+            ...(windFrom ? { wind: { ...windFrom.wind } } : {}),
+            ...(donor.opening && style.layout === 'window' ? { opening: { ...donor.opening } } : {}),       // the same window, so a kept frame stays clear of it
         }, { ...style, lensScale: base.lensScale || 1 });
         if (!P.checkSculpture(s).ok) continue;
 
@@ -80,6 +102,7 @@ export function breed(engine, A, B, seed, base = {}) {
                 s.layers[i] = before;
             }
         }
+        if (!underCap(engine, s, style, childSeed, kept >= 0 ? [kept] : [])) continue;
         // one palette for the whole sculpture, from A or B
         const pal = paletteOf(engine, r() < 0.5 ? A : B) || paletteOf(engine, A) || paletteOf(engine, B);
         // (the kept frame takes it too: its resemblance is its shape, rule 18 is one palette)
@@ -94,14 +117,47 @@ export function breed(engine, A, B, seed, base = {}) {
 }
 
 /**
+ * Echo and Window only work as a whole, so their neighbors keep the idea instead of
+ * frames (Mark, 2026-12-27): a Window keeps its opening and gets a new ring around it,
+ * an Echo keeps its figure and repeats it another way. Same style and colors as A.
+ */
+function wholeNeighbor(engine, A, idea, seed, base) {
+    const style = { ...DEFAULTS, ...(A.style || {}), layout: A.layout, layers: 'same', glitch: 'off' };
+    if (A.glitchStyle) for (const k of ['color', 'wind', 'zone', 'overlap']) if (A.glitchStyle[k]) style[k] = A.glitchStyle[k];
+    if (base.capNew && (!style.count || style.count === 'full')) style.count = 'capped';
+    for (let t = 0; t < 10; t++) {
+        const r = rng((seed + t * 0x85EBCA6B) >>> 0);
+        const s = S.generateStyled(engine, {
+            ...base, seed: newSeed(engine, style, r, base), layerCount: 3, workspace: A.workspace, lensScale: A.lensScale || base.lensScale || 1,
+            ...(A.zone && style.zone !== 'none' ? { zone: JSON.parse(JSON.stringify(A.zone)) } : {}),
+            ...(A.wind && style.wind !== 'none' ? { wind: { ...A.wind } } : {}),
+            ...(A.layout === 'window' ? { opening: { ...A.opening } } : { figure: idea }),
+        }, { ...style });
+        if (s.styleFallback || !P.checkSculpture(s).ok) continue;
+        const pal = paletteOf(engine, A);
+        if (pal) S.dealPalette(engine, s, pal, seed + t);
+        s.front = S.frontStats(s);
+        s.style = style;
+        s.neighborOf = A.seed;
+        s.keptFrames = [];
+        s.keptIdea = A.layout === 'window' ? 'same opening' : 'same figure';
+        return s;
+    }
+    return null;
+}
+
+/**
  * A close relative of A (the Neighbors sheet, Mark 2026-11-29): same anchors and
  * Style (half the time one setting is changed), with one or two of A's frames
  * kept exactly - the others are new. Same palette as A. Passes every rule, or null.
  */
 export function neighbor(engine, A, seed, base = {}) {
+    const whole = A.layers.length === 3 && ((A.layout === 'window' && A.opening) || (A.layout === 'echo' && echoFigure(A)));
+    if (whole) return wholeNeighbor(engine, A, whole, seed, base);
     for (let t = 0; t < 10; t++) {
         const r = rng((seed + t * 0x85EBCA6B) >>> 0);
         const style = { ...DEFAULTS, ...(A.style || {}) };
+        if (base.capNew && (!style.count || style.count === 'full')) style.count = 'capped';
         let changed = null;
         if (r() < 0.5) {
             const genes = Object.keys(GENES);
@@ -111,9 +167,11 @@ export function neighbor(engine, A, seed, base = {}) {
             if (v !== style[g]) { style[g] = v; changed = `${g} → ${v}`; }
         }
         const s = S.generateStyled(engine, {
-            ...base, seed: 1 + Math.floor(r() * 2_000_000_000), layerCount: A.layers.length, workspace: A.workspace,
+            ...base, seed: newSeed(engine, style, r, base), layerCount: A.layers.length, workspace: A.workspace,
             anchors: A.anchors.map(a => ({ ...a })),
             ...(A.zone && A.style && A.style.zone === style.zone ? { zone: JSON.parse(JSON.stringify(A.zone)) } : {}),
+            ...(A.wind && A.style && A.style.wind === style.wind ? { wind: { ...A.wind } } : {}),
+            ...(A.opening && style.layout === 'window' ? { opening: { ...A.opening } } : {}),
         }, { ...style, lensScale: base.lensScale || A.lensScale || 1 });
         if (!P.checkSculpture(s).ok) continue;
         const pal = paletteOf(engine, A);
@@ -131,7 +189,7 @@ export function neighbor(engine, A, seed, base = {}) {
             }
             if (kept.length >= want) break;
         }
-        if (!kept.length) continue;
+        if (!kept.length || !underCap(engine, s, style, seed, kept)) continue;
         s.front = S.frontStats(s);
         s.style = style;
         s.neighborOf = A.seed;

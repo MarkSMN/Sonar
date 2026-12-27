@@ -11,6 +11,7 @@
 // put back on top. Every layer still goes through P.checkLayer, so it only ships
 // if it is physically sound.
 import { zoneHits } from './cycles-zones.js';
+import { windRejects } from './cycles-wind.js';
 import * as P from './cycles-parts.js';
 
 export function rng(seed) {
@@ -51,6 +52,7 @@ export function buildPoleLayer(engine, o) {
         for (const q of rings) if (Math.hypot(c.x - q.x, c.y - q.y) < c.radius + q.radius - 0.2) return false;
         for (const a of o.anchors) if (Math.hypot(c.x - a.x, c.y - a.y) < c.radius + aR - 0.2) return false;
         if (zoneHits(o.zone, c)) return false;                           // keep-out zone
+        if (windRejects(o.wind, c, o.index, o.layerCount, o.anchors)) return false;   // wind
         return true;
     };
     const color = () => o.colors[Math.floor(r() * o.colors.length)];
@@ -175,7 +177,7 @@ function poleLayers(engine, s, which, seed, opts = {}) {
         let best = null;
         for (let t = 0; t < 24; t++) {
             const L = buildPoleLayer(engine, {
-                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone,
+                anchors: s.anchors, width: s.width, height: s.height, groundY: s.groundY, workspace: s.workspace, zone: s.zone, wind: s.wind, layerCount: s.layers.length,
                 seed: (seed * 31 + li * 7919 + t * 104729) >>> 0, colors: colors.length ? colors : ['#FAFF78', '#008CFF', '#FADCFF'],
                 lensScale: old.lensScale || s.lensScale || 1, index: li,
             });

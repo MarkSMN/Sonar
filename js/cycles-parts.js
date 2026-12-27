@@ -216,6 +216,9 @@ function bridgePoint(lens, pos) {
  * it prints.
  */
 export function clipArcToHoles(arc, frames, steps = 360, inset = DIMS.frameWall) {
+    // only openings the U's circle can actually reach (same answer, far fewer checks)
+    frames = frames.filter(f => Math.abs(Math.hypot(arc.cx - f.x, arc.cy - f.y) - arc.r) < f.r - inset + 1e-6);
+    if (!frames.length) return [[0, Math.PI]];
     const inHole = (t) => {
         const x = arc.cx + Math.cos(t) * arc.r, y = arc.cy + Math.sin(t) * arc.r;
         return frames.some(f => Math.hypot(x - f.x, y - f.y) < f.r - inset);
@@ -278,6 +281,7 @@ const framesOf = (layer) => layer.rings.map(r => ({
     adjacentRingIndex: r.adjacentRingIndex !== undefined ? r.adjacentRingIndex : -1,
     ...(r.suspended ? { suspended: r.suspended } : {}),
     ...(r.statement ? { statement: true } : {}),
+    ...(r.bloom ? { bloom: r.bloom } : {}),
 }));
 const anchorsOf = (s) => s.anchors.map(a => ({ position: { x: a.x, y: a.y }, radius: a.radius }));
 
@@ -295,7 +299,11 @@ export function sculptureToJSON(s, settings = {}) {
         ...(s.legs ? { legs: s.legs, prune: s.prune } : {}),
         ...(s.anchorMode ? { anchorMode: s.anchorMode } : {}),
         ...(s.layout ? { layout: s.layout } : {}),
+        ...(s.opening ? { opening: s.opening } : {}),
         ...(s.zone ? { zone: s.zone } : {}),
+        ...(s.wind ? { wind: s.wind } : {}),
+        ...(s.layerKinds ? { layerKinds: s.layerKinds } : {}),
+        ...(s.glitched ? { glitched: s.glitched } : {}),
         ...(s.palette ? { palette: s.palette } : {}),
         ...(s.recolor ? { recolor: s.recolor, recolorPlan: s.recolorPlan } : {}),
         ...(s.parents ? { parents: s.parents, keptFrame: s.keptFrame } : {}),
@@ -330,6 +338,7 @@ export function sculptureFromJSON(data) {
         adjacentRingIndex: f.adjacentRingIndex !== undefined ? f.adjacentRingIndex : -1,
         ...(f.suspended ? { suspended: f.suspended } : {}),
         ...(f.statement ? { statement: true } : {}),
+        ...(f.bloom ? { bloom: f.bloom } : {}),
     });
     return {
         seed: data.seed || (data.metadata && data.metadata.seed) || 0,
@@ -341,6 +350,11 @@ export function sculptureFromJSON(data) {
         ...(data.style ? { style: data.style, front: data.frontView } : {}),
         ...(data.legs ? { legs: data.legs, prune: data.prune } : {}),
         ...(data.zone ? { zone: data.zone } : {}),
+        ...(data.wind ? { wind: data.wind } : {}),
+        ...(['echo', 'window'].includes(data.layout) ? { layout: data.layout } : {}),       // they color their lenses their own way
+        ...(data.opening ? { opening: data.opening } : {}),
+        ...(data.layerKinds ? { layerKinds: data.layerKinds } : {}),
+        ...(data.glitched ? { glitched: data.glitched } : {}),
         ...(data.palette ? { palette: data.palette } : {}),
         ...(data.recolor ? { recolor: data.recolor, recolorPlan: data.recolorPlan } : {}),
         ...(data.parents ? { parents: data.parents, keptFrame: data.keptFrame } : {}),
@@ -715,13 +729,27 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         return dmin <= ro + tol && dmax >= ri - tol;
     };
     // dense enough (<= 0.25 mm apart) that crossings of big Us are never skipped
+    // (worked out once per arc and kept, with their bounding box)
     const arcPoints = (p) => {
+        if (p.pts) return p.pts;
         const rr = (p.ro + p.ri) / 2;
         const n = Math.max(24, Math.ceil(((p.t1 - p.t0) * rr) / 0.25));
-        return Array.from({ length: n + 1 }, (_, k) => {
+        const pts = new Array(n + 1);
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let k = 0; k <= n; k++) {
             const t = p.t0 + (k / n) * (p.t1 - p.t0);
-            return { x: p.cx + Math.cos(t) * rr, y: p.cy + Math.sin(t) * rr };
-        });
+            const x = p.cx + Math.cos(t) * rr, y = p.cy + Math.sin(t) * rr;
+            pts[k] = { x, y };
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        p.box = { x0, x1, y0, y1 };
+        return (p.pts = pts);
+    };
+    // can the arc come within m of this box at all?
+    const arcNearBox = (p, x0, x1, y0, y1, m) => {
+        arcPoints(p);
+        const b = p.box;
+        return b.x0 <= x1 + m && b.x1 >= x0 - m && b.y0 <= y1 + m && b.y1 >= y0 - m;
     };
     // exact distance from a point to an arc piece's centerline
     const distToArc = (x, y, p) => {
@@ -738,6 +766,7 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         const A = pieces[a];
         for (let b = a + 1; b < pieces.length; b++) {
             const B = pieces[b];
+            if (find(a) === find(b)) continue;      // already one piece
             if (touches(A, B) || touches(B, A)) join(a, b);
         }
     }
@@ -763,14 +792,23 @@ export function analyzeLayer(layer, anchors, groundY, opts = {}) {
         }
         if (A.kind === 'arc' && B.kind === 'leg') {
             const m = halfW + tol;
+            if (!arcNearBox(A, B.bx0, B.bx1, B.by0, B.by1, m)) return false;
             return arcPoints(A).some(p => p.x >= B.bx0 - m && p.x <= B.bx1 + m && p.y >= B.by0 - m && p.y <= B.by1 + m);
         }
         if (A.kind === 'arc' && (B.kind === 'ring' || B.kind === 'anchor')) {
             const ri = B.kind === 'ring' ? B.ri : 0, ro = B.kind === 'ring' ? B.ro : B.r;
+            // the whole circle the U belongs to misses the band: nothing to sample
+            const d = Math.hypot(A.cx - B.x, A.cy - B.y), rr = (A.ro + A.ri) / 2, m = halfW + tol + 1e-6;
+            if (Math.abs(d - rr) > ro + m || d + rr < ri - m) return false;
+            if (!arcNearBox(A, B.x - ro, B.x + ro, B.y - ro, B.y + ro, m)) return false;
             return arcPoints(A).some(p => bandDist(p.x, p.y, B.x, B.y, ri, ro) <= halfW + tol);
         }
         if (A.kind === 'arc' && B.kind === 'arc') {
-            return arcPoints(A).some(p => distToArc(p.x, p.y, B) <= D.legWidth + tol);
+            const lim = D.legWidth + tol, d = Math.hypot(A.cx - B.cx, A.cy - B.cy), ra = (A.ro + A.ri) / 2, rb = (B.ro + B.ri) / 2;
+            if (d > ra + rb + lim + 1e-6 || d + ra < rb - lim - 1e-6 || d + rb < ra - lim - 1e-6) return false;
+            arcPoints(B);
+            if (!arcNearBox(A, B.box.x0, B.box.x1, B.box.y0, B.box.y1, lim + 0.3)) return false;   // 0.3 > the sampling step
+            return arcPoints(A).some(p => distToArc(p.x, p.y, B) <= lim);
         }
         return false;
     }

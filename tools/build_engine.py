@@ -56,15 +56,31 @@ def extract(src: str) -> str:
     # Deterministic seeds instead of wall-clock time
     body, n1 = re.subn(r"\b(currentSeed|lensSeed|legSeed)\s*=\s*Date\.now\(\)", r"\1 = __nextSeed()", body)
     body, n2 = re.subn(r"seededRandom\(Date\.now\(\)\)", "seededRandom(__nextSeed())", body)
+    # same numbers, faster: % on values past 2^31 is slow, and this runs millions of times
+    # (exact: state < 233280 after the first step, so v < 2^32 and v / 233280 floors correctly)
+    body = body.replace("""                state = (state * 9301 + 49297) % 233280;
+                return state / 233280;""", """                const v = state * 9301 + 49297;
+                state = v < 4294967296 && v >= 0 ? v - Math.floor(v / 233280) * 233280 : v % 233280;
+                return state / 233280;""")
     if n1 == 0:
         sys.exit("Expected Date.now() seed assignments were not found - homebase changed?")
+
+    # The lens-placing loops rebuilt the same list of things to touch on all 500 tries.
+    # Nothing is placed until the loop ends, so build it once per anchor (same list, same picks).
+    TARGETS = "[...rings, ...anchors.filter(a => a !== anchor)]"
+    if TARGETS not in body:
+        sys.exit("lens-placing loop not found - homebase changed?")
+    body = body.replace(f"const targets = {TARGETS};",
+                        f"let targets = __near.get(anchor);\n                if (!targets) __near.set(anchor, targets = {TARGETS});")
+    body = re.sub(r"(\n[ \t]*)(for \(let attempt = 0; attempt < maxAttempts && !placed; attempt\+\+\) \{)",
+                  r"\1const __near = new Map();\1\2", body)
 
     # Silence the homebase's chatty console logging inside the engine
     body = re.sub(r"(?<![\w.])console\.log\(", "__log(", body)
 
     # Keep-out zone (js/cycles-zones.js): no lens may be placed in it
     body, n3 = re.subn(r"(\n([ \t]*)function isValid\(circle, excludeSelf = false\) \{\n)",
-                       r"\1\2    if (__zone && __zone(circle)) return false;   // keep-out zone\n", body)
+                       r"\1\2    if (__zone && __zone(circle, __layerIdx)) return false;   // keep-out zone / wind\n", body)
     if n3 != 1:
         sys.exit("isValid() not found - homebase changed?")
     return body
@@ -91,7 +107,8 @@ export function createCyclesEngine(options = {}) {
     let __seedRng = __mulberry32(1);
     // Seeds stay in the same magnitude range as the homebase (Date.now()-like)
     const __nextSeed = () => 1_000_000_000 + Math.floor(__seedRng() * 900_000_000_000);
-    let __zone = null;     // (circle) => true if it reaches into the keep-out zone
+    let __zone = null;     // (circle, layerIndex) => true if it reaches into the keep-out zone (or the wind turns it away)
+    let __layerIdx = null; // the layer being solved (for __zone)
 """
 
 FOOTER = """
@@ -360,6 +377,7 @@ FOOTER = """
                     currentPaletteIndex = __paletteIndex(plan[i].palette);
                     LENS_COLORS = COLOR_PALETTES[PALETTE_ORDER[currentPaletteIndex]].colors;
                     const lo = layerOpts[i] || {};
+                    __layerIdx = i;
                     if (lo.colors && lo.colors.length) LENS_COLORS = lo.colors.slice();
                     lensScale = lo.lensScale || baseScale;
 

@@ -34,7 +34,7 @@ Seen in Mark's 2D edits (2026-11-29): an anchor attached only because a leg runs
 - This also fixes the "super cluster": a layer no longer has to ring every anchor with lenses.
 
 ### More layouts
-Ideas not built yet: Echo (the same shape repeated through the three layers), Rain (lenses hanging at different heights from a high bridge), Window (a ring of lenses around an empty center).
+Echo and Window are built (rule 28). Not built yet: Rain (lenses hanging at different heights from a high bridge), a bloom floating within a big lens, Held high.
 
 ### Breeding, next steps
 Ideas: breed a whole sheet from the current child (generations), a mutation slider, lock the genes you like.
